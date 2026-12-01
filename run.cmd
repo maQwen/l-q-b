@@ -1,2 +1,2 @@
 @echo off
-powershell -ExecutionPolicy Bypass -File "%~dp0server.ps1"
+start powershell -ExecutionPolicy Bypass -File "%~dp0server.ps1"
