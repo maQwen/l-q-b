@@ -1,24 +1,86 @@
-﻿// Провайдер расчётных формул (например, TATNP/TATN, LKOH/IMOEX, SBER - 1.05*SBERP)
+﻿// Провайдер расчётных формул (поддерживает префиксы MOEX:SBER, IDX:IMOEX, CRYPTO:BTCUSDT, US:SPX и автоопределение)
 class FormulaDataProvider extends BaseDataProvider {
   constructor(providersMap, cache) {
     super("FORMULA");
     this.providersMap = providersMap;
     this.cache = cache;
+
+    // Словарь коротких алиасов префиксов -> ключи в this.providersMap
+    this.prefixAliases = {
+      MOEX: "moex_shares",
+      TQBR: "moex_shares",
+      SHARES: "moex_shares",
+      IDX: "moex_index",
+      INDEX: "moex_index",
+      SNDX: "moex_index",
+      CRYPTO: "crypto",
+      BINANCE: "crypto",
+      US: "us_market",
+      SP: "us_market",
+    };
   }
 
-  extractTickers(formula) {
-    const matches = formula.toUpperCase().match(/[A-Z][A-Z0-9_-]*/g) || [];
+  // Извлекает уникальные токены из формулы (например, ['MOEX:SBER', 'IDX:IMOEX', 'TATNP'])
+  extractTokens(formula) {
+    const matches = formula.toUpperCase().match(/[A-Z][A-Z0-9_:-]*/g) || [];
     return Array.from(new Set(matches));
   }
 
+  // Оставляем алиас extractTickers для обратной совместимости
+  extractTickers(formula) {
+    return this.extractTokens(formula);
+  }
+
+  // Разбирает токен ('IDX:IMOEX' или 'BTCUSDT') в { candidateKeys, symbol, rawToken }
+  parseToken(rawToken) {
+    const upper = rawToken.toUpperCase();
+
+    // 1. Если указан явный префикс через двоеточие (напр. IDX:IMOEX или CRYPTO:BTCUSDT)
+    if (upper.includes(":")) {
+      const [prefix, symbol] = upper.split(":");
+      const mappedKey = this.prefixAliases[prefix] || prefix.toLowerCase();
+      return {
+        rawToken: upper,
+        symbol,
+        candidateKeys: [mappedKey],
+      };
+    }
+
+    // 2. Автоопределение по эвристикам, если префикс не указан
+    if (
+      upper.endsWith("USDT") ||
+      upper.endsWith("BUSD") ||
+      upper.endsWith("USDC")
+    ) {
+      return { rawToken: upper, symbol: upper, candidateKeys: ["crypto"] };
+    }
+
+    if (["SPX", "SPY", "NDX", "QQQ", "DJI"].includes(upper)) {
+      return { rawToken: upper, symbol: upper, candidateKeys: ["us_market"] };
+    }
+
+    // По умолчанию ищем в секциях Мосбиржи (сначала акции, затем индексы)
+    return {
+      rawToken: upper,
+      symbol: upper,
+      candidateKeys: ["moex_shares", "moex_index"],
+    };
+  }
+
+  // Вычисляет математическое выражение с подстановкой значений по токенам
   evaluateExpression(formula, valuesObj) {
     let expr = formula.toUpperCase();
-    const tickers = Object.keys(valuesObj).sort((a, b) => b.length - a.length);
+    // Сортируем токены по убыванию длины, чтобы MOEX:TATNP заменился раньше, чем TATN
+    const tokens = Object.keys(valuesObj).sort((a, b) => b.length - a.length);
 
-    for (const t of tickers) {
-      const val = valuesObj[t];
+    for (const token of tokens) {
+      const val = valuesObj[token];
       if (val === null || val === undefined || isNaN(val)) return null;
-      const regex = new RegExp(`\\b${t}\\b`, "g");
+      const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const regex = new RegExp(
+        `(?<![A-Z0-9_:-])${escaped}(?![A-Z0-9_:-])`,
+        "g",
+      );
       expr = expr.replace(regex, `(${val})`);
     }
 
@@ -34,38 +96,39 @@ class FormulaDataProvider extends BaseDataProvider {
     }
   }
 
-  async _fetchSingleTickerSeries(
-    ticker,
+  async _fetchTokenSeries(
+    parsedToken,
     { fromDate, tillDate, interval, reverse, limitTotal },
     signal,
   ) {
-    const candidateKeys = ["moex_shares", "moex_index"];
+    const { symbol, candidateKeys } = parsedToken;
 
     for (const sourceKey of candidateKeys) {
       const provider = this.providersMap[sourceKey];
       if (!provider) continue;
 
-      const cacheKey = `${sourceKey}_${ticker}_${interval}`;
+      const cacheKey = `${sourceKey}_${symbol}_${interval}`;
       const cached = reverse
         ? []
         : await this.cache.get(cacheKey, interval, fromDate);
 
       if (!reverse && !tillDate && cached.length > 0) {
+        const firstItem = cached.at(0);
+        const lastItem = cached.at(-1);
+
         const firstDate =
-          typeof cached[0].time === "string"
-            ? cached[0].time
-            : new Date(cached[0].time * 1000).toISOString().slice(0, 10);
+          typeof firstItem.time === "string"
+            ? firstItem.time
+            : new Date(firstItem.time * 1000).toISOString().slice(0, 10);
 
         if (firstDate <= fromDate) {
           const lastDate =
-            typeof cached[cached.length - 1].time === "string"
-              ? cached[cached.length - 1].time
-              : new Date(cached[cached.length - 1].time * 1000)
-                  .toISOString()
-                  .slice(0, 10);
+            typeof lastItem.time === "string"
+              ? lastItem.time
+              : new Date(lastItem.time * 1000).toISOString().slice(0, 10);
 
           const tail = await provider.fetchCandles(
-            { ticker, fromDate: lastDate, interval },
+            { ticker: symbol, fromDate: lastDate, interval },
             null,
             signal,
           );
@@ -76,7 +139,7 @@ class FormulaDataProvider extends BaseDataProvider {
       }
 
       const fetched = await provider.fetchCandles(
-        { ticker, fromDate, tillDate, interval, reverse, limitTotal },
+        { ticker: symbol, fromDate, tillDate, interval, reverse, limitTotal },
         null,
         signal,
       );
@@ -96,28 +159,29 @@ class FormulaDataProvider extends BaseDataProvider {
 
   async fetchCandles(params, onProgress = null, signal = null) {
     const formula = params.ticker.trim().toUpperCase();
-    const tickers = this.extractTickers(formula);
+    const rawTokens = this.extractTokens(formula);
 
-    if (tickers.length === 0) {
+    if (rawTokens.length === 0) {
       throw new Error("В формуле не найдены тикеры.");
     }
 
-    if (onProgress) onProgress(`расчёт ${formula} (${tickers.join(", ")})`);
+    const parsedTokens = rawTokens.map((t) => this.parseToken(t));
+    if (onProgress) onProgress(`расчёт ${formula} (${rawTokens.join(", ")})`);
 
     const seriesList = await Promise.all(
-      tickers.map((t) => this._fetchSingleTickerSeries(t, params, signal)),
+      parsedTokens.map((pt) => this._fetchTokenSeries(pt, params, signal)),
     );
 
-    const mapsByTicker = {};
-    tickers.forEach((t, idx) => {
+    const mapsByToken = {};
+    parsedTokens.forEach((pt, idx) => {
       const m = new Map();
-      for (const bar of seriesList[idx]) {
+      for (const bar of seriesList.at(idx)) {
         m.set(bar.time, bar);
       }
-      mapsByTicker[t] = m;
+      mapsByToken[pt.rawToken] = m;
     });
 
-    const baseSeries = seriesList[0] || [];
+    const baseSeries = seriesList.at(0) || [];
     const result = [];
 
     for (const baseBar of baseSeries) {
@@ -128,16 +192,16 @@ class FormulaDataProvider extends BaseDataProvider {
       const closeVals = {};
       let hasAll = true;
 
-      for (const t of tickers) {
-        const bar = mapsByTicker[t].get(time);
+      for (const pt of parsedTokens) {
+        const bar = mapsByToken[pt.rawToken].get(time);
         if (!bar) {
           hasAll = false;
           break;
         }
-        openVals[t] = bar.open;
-        highVals[t] = bar.high;
-        lowVals[t] = bar.low;
-        closeVals[t] = bar.close;
+        openVals[pt.rawToken] = bar.open;
+        highVals[pt.rawToken] = bar.high;
+        lowVals[pt.rawToken] = bar.low;
+        closeVals[pt.rawToken] = bar.close;
       }
 
       if (!hasAll) continue;

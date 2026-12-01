@@ -311,45 +311,72 @@
   async refreshQuotes() {
     const grouped = { moex_shares: [], moex_index: [] };
     const formulas = [];
+    const formulaProvider = this.repo.providers.formula;
+
+    const addToGroup = (sourceKey, symbol) => {
+      if (!grouped[sourceKey]) grouped[sourceKey] = [];
+      if (!grouped[sourceKey].includes(symbol)) {
+        grouped[sourceKey].push(symbol);
+      }
+    };
 
     for (const item of this.items) {
       if (item.source === "formula" || this.repo.isFormula(item.ticker)) {
         formulas.push(item);
-        const subTickers = this.repo.providers.formula.extractTickers(
-          item.ticker,
-        );
-        for (const t of subTickers) {
-          if (!grouped.moex_shares.includes(t)) grouped.moex_shares.push(t);
-          if (!grouped.moex_index.includes(t)) grouped.moex_index.push(t);
+        const tokens = formulaProvider.extractTokens(item.ticker);
+        for (const rawToken of tokens) {
+          const parsed = formulaProvider.parseToken(rawToken);
+          for (const sourceKey of parsed.candidateKeys) {
+            addToGroup(sourceKey, parsed.symbol);
+          }
         }
-      } else if (grouped[item.source]) {
-        if (!grouped[item.source].includes(item.ticker)) {
-          grouped[item.source].push(item.ticker);
-        }
+      } else {
+        addToGroup(item.source, item.ticker);
       }
     }
 
-    const flatPrices = {};
-    for (const [sourceKey, tickers] of Object.entries(grouped)) {
+    // 1. Запрашиваем котировки по каждому задействованному провайдеру
+    const pricesBySourceAndSymbol = {}; // { 'moex_shares:SBER': 310.5 }
+    for (const [sourceKey, symbols] of Object.entries(grouped)) {
       const provider = this.repo.providers[sourceKey];
-      if (!provider || tickers.length === 0) continue;
+      if (
+        !provider ||
+        typeof provider.fetchQuotes !== "function" ||
+        symbols.length === 0
+      )
+        continue;
 
       try {
-        const quotes = await provider.fetchQuotes(tickers);
-        for (const [ticker, data] of Object.entries(quotes)) {
-          this.quotesMap[`${sourceKey}:${ticker}`] = data;
+        const quotes = await provider.fetchQuotes(symbols);
+        for (const [symbol, data] of Object.entries(quotes)) {
+          this.quotesMap[`${sourceKey}:${symbol}`] = data;
           if (data && data.price !== null && data.price !== undefined) {
-            flatPrices[ticker] = Number(data.price);
+            pricesBySourceAndSymbol[`${sourceKey}:${symbol}`] = Number(
+              data.price,
+            );
           }
         }
       } catch (e) {}
     }
 
+    // 2. Вычисляем значения формул в Watchlist с учётом префиксов
     for (const item of formulas) {
-      const val = this.repo.providers.formula.evaluateExpression(
-        item.ticker,
-        flatPrices,
-      );
+      const tokens = formulaProvider.extractTokens(item.ticker);
+      const valuesObj = {};
+
+      for (const rawToken of tokens) {
+        const parsed = formulaProvider.parseToken(rawToken);
+        for (const sourceKey of parsed.candidateKeys) {
+          const price =
+            pricesBySourceAndSymbol[`${sourceKey}:${parsed.symbol}`];
+          if (price !== undefined) {
+            valuesObj[parsed.rawToken] = price;
+            break;
+          }
+        }
+      }
+
+      const val = formulaProvider.evaluateExpression(item.ticker, valuesObj);
       if (val !== null) {
         this.quotesMap[`formula:${item.ticker}`] = {
           price: Number(val.toFixed(4)),
