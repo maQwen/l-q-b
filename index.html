@@ -315,7 +315,13 @@
         placeholder="Тикер"
         style="width: 95px; text-transform: uppercase"
       />
-      <button id="addWatchBtn" title="Добавить тикер в Watchlist">★</button>
+      <button
+        id="addWatchBtn"
+        title="Добавить инструмент или формулу в Watchlist"
+        style="padding: 7px 11px; font-size: 15px"
+      >
+        &#xFF0B;
+      </button>
 
       <select id="intervalSelect">
         <option value="1" selected>1 Минута (M1)</option>
@@ -329,7 +335,13 @@
         <option value="line">Линия</option>
       </select>
 
-      <button id="loadBtn">Загрузить</button>
+      <button
+        id="loadBtn"
+        title="Загрузить / обновить график"
+        style="padding: 7px 11px; font-size: 15px"
+      >
+        ↻
+      </button>
       <button id="stopBtn">Стоп</button>
       <button id="clearCacheBtn">Очистить кэш</button>
 
@@ -435,6 +447,8 @@
     <script src="js/providers/moex-provider.js"></script>
     <script src="js/providers/file-provider.js"></script>
     <script src="js/providers/formula-provider.js"></script>
+    <script src="js/repository.js"></script>
+    <script src="js/watchlist.js"></script>
     <script src="js/chart-view.js"></script>
     <script src="js/app.js"></script>
   </body>
