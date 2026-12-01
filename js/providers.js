@@ -36,7 +36,7 @@ class MoexDataProvider extends BaseDataProvider {
     //async fetchCandles({ ticker, fromDate, interval, reverse = false, limitTotal = null }, onProgress = null, signal = null) {
     const maxToFetch = limitTotal || this.maxCandles;
     let baseUrl =
-      `https://iss.moex.com/iss/` +
+      "https://iss.moex.com/iss/" +
       `engines/${this.engine}/markets/${this.market}/boards/${this.board}/securities/` +
       encodeURIComponent(ticker) +
       `/candles.json?from=${fromDate}&interval=${interval}` +
@@ -85,6 +85,47 @@ class MoexDataProvider extends BaseDataProvider {
     }
 
     return this._normalize(allRows, columns, interval);
+  }
+
+  // Быстрое получение текущих цен для списка тикеров за 1 запрос
+  async fetchQuotes(tickers) {
+    if (!tickers || tickers.length === 0) return {};
+
+    const secList = tickers.map((t) => encodeURIComponent(t)).join(",");
+    const url =
+      "https://iss.moex.com/iss/" +
+      `engines/${this.engine}/markets/${this.market}/boards/${this.board}/securities.json` +
+      `?iss.meta=off&iss.only=marketdata&securities=${secList}` +
+      `&marketdata.columns=SECID,LAST,LASTTOPREVPRICE,CURRENTVALUE`;
+
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`MOEX Quotes HTTP ${response.status}`);
+
+    const json = await response.json();
+    const cols = (json.marketdata && json.marketdata.columns) || [];
+    const rows = (json.marketdata && json.marketdata.data) || [];
+
+    const idxSec = cols.indexOf("SECID");
+    const idxLast = cols.indexOf("LAST");
+    const idxCurVal = cols.indexOf("CURRENTVALUE"); // Для индексов (IMOEX/RTSI) цена лежит в CURRENTVALUE
+    const idxChange = cols.indexOf("LASTTOPREVPRICE");
+
+    const result = {};
+    for (const row of rows) {
+      const secId = row[idxSec];
+      const price =
+        row[idxLast] !== null && row[idxLast] !== undefined
+          ? row[idxLast]
+          : idxCurVal !== -1
+            ? row[idxCurVal]
+            : null;
+
+      result[secId] = {
+        price,
+        changePercent: idxChange !== -1 ? row[idxChange] : null,
+      };
+    }
+    return result;
   }
 
   _normalize(rows, columns, interval) {

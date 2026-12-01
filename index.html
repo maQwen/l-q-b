@@ -11,30 +11,34 @@
       "
     ></script>
     <style>
+      * {
+        box-sizing: border-box;
+      }
       body {
         font-family:
           -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         background: #131722;
         color: #d1d4dc;
         margin: 0;
-        padding: 20px;
+        padding: 16px;
       }
       .toolbar {
         display: flex;
         flex-wrap: wrap;
         gap: 10px;
         align-items: center;
-        margin-bottom: 15px;
+        margin-bottom: 12px;
         background: #1e222d;
-        padding: 12px 16px;
+        padding: 10px 14px;
         border-radius: 6px;
       }
       input[type="text"],
+      input[type="number"],
       select {
         background: #2a2e39;
         color: #d1d4dc;
         border: 1px solid #363a45;
-        padding: 8px 10px;
+        padding: 7px 10px;
         border-radius: 4px;
         font-size: 14px;
       }
@@ -43,7 +47,7 @@
         background: #2962ff;
         color: white;
         border: none;
-        padding: 8px 14px;
+        padding: 7px 13px;
         border-radius: 4px;
         cursor: pointer;
         font-size: 14px;
@@ -65,68 +69,157 @@
       #clearCacheBtn {
         background: #434651;
       }
+      #addWatchBtn {
+        background: #2a2e39;
+        border: 1px solid #363a45;
+        padding: 7px 10px;
+      }
+      #addWatchBtn:hover {
+        border-color: #2962ff;
+      }
       input[type="file"] {
         display: none;
       }
+
+      /* Основная рабочая область: график слева, Watchlist справа */
+      .workspace {
+        display: flex;
+        gap: 12px;
+        align-items: stretch;
+        height: 580px;
+      }
       #chart {
-        width: 100%;
-        height: 560px;
+        flex: 1;
+        min-width: 0;
+        height: 100%;
         border-radius: 6px;
         overflow: hidden;
       }
+
+      /* Правая панель Watchlist */
+      .watchlist-panel {
+        width: 250px;
+        flex-shrink: 0;
+        background: #1e222d;
+        border-radius: 6px;
+        display: flex;
+        flex-direction: column;
+        border: 1px solid #2a2e39;
+        overflow: hidden;
+      }
+      .watchlist-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 10px 12px;
+        border-bottom: 1px solid #2a2e39;
+        font-size: 13px;
+        font-weight: 600;
+        color: #9598a1;
+      }
+      .watchlist-header button {
+        background: transparent;
+        color: #9598a1;
+        padding: 2px 6px;
+        font-size: 14px;
+      }
+      .watchlist-header button:hover {
+        color: #ffffff;
+        background: #2a2e39;
+      }
+      .watchlist-list {
+        flex: 1;
+        overflow-y: auto;
+      }
+
+      .watch-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 9px 12px;
+        border-bottom: 1px solid rgba(42, 46, 57, 0.6);
+        cursor: pointer;
+        transition: 0.12s;
+      }
+      .watch-row:hover {
+        background: #262b38;
+      }
+      .watch-row.active {
+        background: rgba(41, 98, 255, 0.16);
+        border-left: 3px solid #2962ff;
+        padding-left: 9px;
+      }
+
+      .watch-left {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .watch-ticker {
+        font-size: 13px;
+        font-weight: 600;
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .watch-badge {
+        font-size: 10px;
+        color: #787b86;
+        background: #2a2e39;
+        padding: 1px 4px;
+        border-radius: 3px;
+      }
+
+      .watch-right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .watch-quotes {
+        text-align: right;
+        font-family: monospace, sans-serif;
+      }
+      .watch-price {
+        font-size: 13px;
+        font-weight: 600;
+        color: #d1d4dc;
+      }
+      .watch-change {
+        font-size: 11px;
+      }
+      .up {
+        color: #26a69a;
+      }
+      .down {
+        color: #ef5350;
+      }
+      .flat {
+        color: #787b86;
+      }
+
+      .watch-del {
+        color: #5d606b;
+        font-size: 15px;
+        padding: 2px 5px;
+        border-radius: 3px;
+        opacity: 0;
+        transition: 0.12s;
+      }
+      .watch-row:hover .watch-del {
+        opacity: 1;
+      }
+      .watch-del:hover {
+        color: #ef5350;
+        background: rgba(239, 83, 80, 0.15);
+      }
+
       .status {
         font-size: 13px;
         color: #9598a1;
         margin-top: 10px;
         display: flex;
         justify-content: space-between;
-      }
-      .watchlist-bar {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        margin-bottom: 12px;
-        align-items: center;
-      }
-      .watch-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        background: #1e222d;
-        border: 1px solid #2a2e39;
-        color: #d1d4dc;
-        padding: 5px 10px;
-        border-radius: 4px;
-        font-size: 13px;
-        cursor: pointer;
-        user-select: none;
-        transition: 0.15s;
-      }
-      .watch-chip:hover {
-        border-color: #2962ff;
-        background: #262b38;
-      }
-      .watch-chip.active {
-        border-color: #2962ff;
-        background: rgba(41, 98, 255, 0.18);
-        color: #ffffff;
-        font-weight: 600;
-      }
-      .watch-chip .badge {
-        font-size: 10px;
-        color: #787b86;
-        text-transform: uppercase;
-      }
-      .watch-chip .del-btn {
-        color: #787b86;
-        font-weight: bold;
-        margin-left: 2px;
-        padding: 0 3px;
-        border-radius: 3px;
-      }
-      .watch-chip .del-btn:hover {
-        color: #ef5350;
-        background: rgba(239, 83, 80, 0.15);
       }
     </style>
   </head>
@@ -142,17 +235,9 @@
         id="tickerInput"
         value="SBER"
         placeholder="Тикер"
-        style="width: 100px; text-transform: uppercase"
+        style="width: 95px; text-transform: uppercase"
       />
-      <button
-        id="addWatchBtn"
-        title="Добавить текущий тикер в Watchlist"
-        style="
-          background: #2a2e39;
-          border: 1px solid #363a45;
-          padding: 8px 10px;
-        "
-      >
+      <button id="addWatchBtn" title="Добавить текущий тикер в Watchlist">
         ★
       </button>
 
@@ -213,15 +298,23 @@
       </label>
     </div>
 
-    <div id="watchlistBar" class="watchlist-bar"></div>
+    <div class="workspace">
+      <div id="chart"></div>
 
-    <div id="chart"></div>
-    <div class="status">
-      <span id="statusText">Инициализация...</span>
-      <span style="color: #5d606b">Архитектура: Providers + IndexedDB</span>
+      <aside class="watchlist-panel">
+        <div class="watchlist-header">
+          <span>ИЗБРАННОЕ (WATCHLIST)</span>
+          <button id="refreshWatchBtn" title="Обновить цены в списке">↻</button>
+        </div>
+        <div id="watchlistBody" class="watchlist-list"></div>
+      </aside>
     </div>
 
-    <!-- Подключаем модули строго в порядке зависимостей -->
+    <div class="status">
+      <span id="statusText">Инициализация...</span>
+      <span style="color: #5d606b">MOEX ISS + IndexedDB</span>
+    </div>
+
     <script src="js/cache.js"></script>
     <script src="js/providers.js"></script>
     <script src="js/chart-view.js"></script>

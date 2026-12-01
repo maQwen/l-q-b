@@ -113,9 +113,12 @@
     this._initLegend();
     this._subscribeCrosshair();
 
-    window.addEventListener("resize", () => {
-      this.chart.applyOptions({ width: this.container.clientWidth });
-    });
+    new ResizeObserver(() => {
+      this.chart.applyOptions({
+        width: this.container.clientWidth,
+        height: this.container.clientHeight,
+      });
+    }).observe(this.container);
 
     this.onNeedMoreHistory = null; // Колбэк для контроллера ChartApp
     this._subscribeVisibleRange();

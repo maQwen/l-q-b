@@ -20,6 +20,7 @@
 
     this.watchlistKey = "moex_chart_watchlist_v1";
     this.watchlist = this._loadWatchlist();
+    this.quotesMap = {}; // Кэш текущих цен для правой панели: { 'moex_shares:SBER': { price, changePercent } }
 
     this.ui = {
       source: document.getElementById("sourceSelect"),
@@ -36,10 +37,14 @@
       status: document.getElementById("statusText"),
       addWatchBtn: document.getElementById("addWatchBtn"),
       watchlistBar: document.getElementById("watchlistBar"),
+      addWatchBtn: document.getElementById("addWatchBtn"),
+      refreshWatchBtn: document.getElementById("refreshWatchBtn"),
+      watchlistBody: document.getElementById("watchlistBody"),
     };
 
     this._bindEvents();
     this._renderWatchlist();
+    this.refreshWatchlistQuotes();
   }
 
   _bindEvents() {
@@ -84,7 +89,9 @@
     this.ui.addWatchBtn.addEventListener("click", () =>
       this.addCurrentToWatchlist(),
     );
-
+    this.ui.refreshWatchBtn.addEventListener("click", () =>
+      this.refreshWatchlistQuotes(),
+    );
     this.ui.ticker.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         this.loadMarketData();
@@ -241,6 +248,8 @@
         }
       }
 
+      await this.refreshWatchlistQuotes();
+
       const nowTime = new Date().toLocaleTimeString("ru-RU");
       const totalCount = Math.max(cachedData.length, freshCandles.length);
       this.setStatus(
@@ -319,6 +328,7 @@
       this.noMoreHistory = false;
       this.chartView.setData(finalData);
       this.activeCacheKey = cacheKey;
+      this._renderWatchlist();
 
       //await this.cache.set(cacheKey, finalData);
       await this.cache.set(cacheKey, interval, finalData);
@@ -440,7 +450,7 @@
     }
   }
 
-  // === УПРАВЛЕНИЕ WATCHLIST ===
+  // === ПРАВАЯ ПАНЕЛЬ WATCHLIST ===
 
   _loadWatchlist() {
     try {
@@ -448,12 +458,12 @@
       if (saved) return JSON.parse(saved);
     } catch (e) {}
 
-    // Стартовый список по умолчанию
     return [
       { source: "moex_shares", ticker: "SBER" },
       { source: "moex_shares", ticker: "GAZP" },
       { source: "moex_shares", ticker: "LKOH" },
       { source: "moex_shares", ticker: "YDEX" },
+      { source: "moex_shares", ticker: "ROSN" },
       { source: "moex_index", ticker: "IMOEX" },
     ];
   }
@@ -476,6 +486,7 @@
       this.watchlist.push({ source, ticker });
       this._saveWatchlist();
       this._renderWatchlist();
+      this.refreshWatchlistQuotes();
       this.setStatus(`Тикер ${ticker} добавлен в Watchlist.`);
     } else {
       this.setStatus(`Тикер ${ticker} уже есть в Watchlist.`);
@@ -493,12 +504,38 @@
   selectFromWatchlist(source, ticker) {
     this.ui.source.value = source;
     this.ui.ticker.value = ticker;
+    this._renderWatchlist();
     this.loadMarketData();
     this._restartAutoRefreshIfEnabled();
   }
 
+  async refreshWatchlistQuotes() {
+    // Группируем тикеры из списка по провайдерам (отдельно акции, отдельно индексы)
+    const grouped = {};
+    for (const item of this.watchlist) {
+      if (!grouped[item.source]) grouped[item.source] = [];
+      grouped[item.source].push(item.ticker);
+    }
+
+    for (const [sourceKey, tickers] of Object.entries(grouped)) {
+      const provider = this.providers[sourceKey];
+      if (!provider || typeof provider.fetchQuotes !== "function") continue;
+
+      try {
+        const quotes = await provider.fetchQuotes(tickers);
+        for (const [ticker, data] of Object.entries(quotes)) {
+          this.quotesMap[`${sourceKey}:${ticker}`] = data;
+        }
+      } catch (e) {
+        // Игнорируем одиночные сбои котировок панели, чтобы не мешать основному статусу
+      }
+    }
+
+    this._renderWatchlist();
+  }
+
   _renderWatchlist() {
-    const container = this.ui.watchlistBar;
+    const container = this.ui.watchlistBody;
     if (!container) return;
 
     const currentSource = this.ui.source.value;
@@ -507,31 +544,59 @@
     container.innerHTML = "";
 
     for (const item of this.watchlist) {
-      const chip = document.createElement("div");
+      const row = document.createElement("div");
       const isActive =
         item.source === currentSource && item.ticker === currentTicker;
-      chip.className = "watch-chip" + (isActive ? " active" : "");
+      row.className = "watch-row" + (isActive ? " active" : "");
 
-      const badgeText = item.source === "moex_index" ? "IDX" : "";
-      chip.innerHTML = `
-                <span>${item.ticker}</span>
-                ${badgeText ? `<span class="badge">${badgeText}</span>` : ""}
-                <span class="del-btn" title="Удалить">×</span>
+      const quote = this.quotesMap[`${item.source}:${item.ticker}`];
+      const priceText =
+        quote && quote.price !== null && quote.price !== undefined
+          ? quote.price
+          : "—";
+
+      let changeText = "";
+      let colorClass = "flat";
+      if (
+        quote &&
+        quote.changePercent !== null &&
+        quote.changePercent !== undefined
+      ) {
+        const val = Number(quote.changePercent);
+        const sign = val > 0 ? "+" : "";
+        changeText = `${sign}${val.toFixed(2)}%`;
+        colorClass = val > 0 ? "up" : val < 0 ? "down" : "flat";
+      }
+
+      const badge =
+        item.source === "moex_index"
+          ? '<span class="watch-badge">IDX</span>'
+          : "";
+
+      row.innerHTML = `
+                <div class="watch-left">
+                    <div class="watch-ticker">${item.ticker} ${badge}</div>
+                </div>
+                <div class="watch-right">
+                    <div class="watch-quotes">
+                        <div class="watch-price">${priceText}</div>
+                        <div class="watch-change ${colorClass}">${changeText}</div>
+                    </div>
+                    <span class="watch-del" title="Удалить">×</span>
+                </div>
             `;
 
-      // Клик по карточке — загрузка тикера
-      chip.addEventListener("click", (e) => {
-        if (e.target.classList.contains("del-btn")) return;
+      row.addEventListener("click", (e) => {
+        if (e.target.classList.contains("watch-del")) return;
         this.selectFromWatchlist(item.source, item.ticker);
       });
 
-      // Клик по крестику — удаление из списка
-      chip.querySelector(".del-btn").addEventListener("click", (e) => {
+      row.querySelector(".watch-del").addEventListener("click", (e) => {
         e.stopPropagation();
         this.removeFromWatchlist(item.source, item.ticker);
       });
 
-      container.appendChild(chip);
+      container.appendChild(row);
     }
   }
 }
