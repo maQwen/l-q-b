@@ -17,6 +17,10 @@
       moex_index: new MoexDataProvider("SNDX", "index", "stock"),
       file: new FileDataProvider(),
     };
+    this.providers.formula = new FormulaDataProvider(
+      this.providers,
+      this.cache,
+    );
 
     this.watchlistKey = "moex_chart_watchlist_v1";
     this.watchlist = this._loadWatchlist();
@@ -27,7 +31,6 @@
       ticker: document.getElementById("tickerInput"),
       interval: document.getElementById("intervalSelect"),
       chartType: document.getElementById("chartTypeSelect"),
-      days: document.getElementById("daysSelect"),
       loadBtn: document.getElementById("loadBtn"),
       stopBtn: document.getElementById("stopBtn"),
       clearCacheBtn: document.getElementById("clearCacheBtn"),
@@ -40,6 +43,14 @@
       addWatchBtn: document.getElementById("addWatchBtn"),
       refreshWatchBtn: document.getElementById("refreshWatchBtn"),
       watchlistBody: document.getElementById("watchlistBody"),
+      // Элементы модального окна Watchlist
+      watchModal: document.getElementById("watchModal"),
+      modalSource: document.getElementById("modalSourceSelect"),
+      modalTicker: document.getElementById("modalTickerInput"),
+      modalName: document.getElementById("modalNameInput"),
+      closeModalBtn: document.getElementById("closeModalBtn"),
+      cancelModalBtn: document.getElementById("cancelModalBtn"),
+      saveModalBtn: document.getElementById("saveModalBtn"),
     };
 
     this._bindEvents();
@@ -86,9 +97,6 @@
       this._restartAutoRefreshIfEnabled();
     });
 
-    this.ui.addWatchBtn.addEventListener("click", () =>
-      this.addCurrentToWatchlist(),
-    );
     this.ui.refreshWatchBtn.addEventListener("click", () =>
       this.refreshWatchlistQuotes(),
     );
@@ -110,6 +118,38 @@
         // Вкладка снова активна — сразу обновляем котировки и возвращаем штатный интервал
         this.startAutoRefresh(true);
       }
+    });
+
+    // Открытие модального окна по кнопке ★
+    this.ui.addWatchBtn.addEventListener("click", () => this.openWatchModal());
+
+    // Закрытие модального окна
+    this.ui.closeModalBtn.addEventListener("click", () =>
+      this.closeWatchModal(),
+    );
+    this.ui.cancelModalBtn.addEventListener("click", () =>
+      this.closeWatchModal(),
+    );
+    this.ui.watchModal.addEventListener("click", (e) => {
+      if (e.target === this.ui.watchModal) this.closeWatchModal();
+    });
+
+    // Автоопределение формулы при вводе в модальном окне
+    this.ui.modalTicker.addEventListener("input", (e) => {
+      if (this._isFormula(e.target.value)) {
+        this.ui.modalSource.value = "formula";
+      }
+    });
+
+    // Сохранение по кнопке или нажатию Enter в полях модального окна
+    this.ui.saveModalBtn.addEventListener("click", () =>
+      this.saveFromWatchModal(),
+    );
+    [this.ui.modalTicker, this.ui.modalName].forEach((inp) => {
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") this.saveFromWatchModal();
+        if (e.key === "Escape") this.closeWatchModal();
+      });
     });
   }
 
@@ -193,9 +233,13 @@
   async tickAutoRefresh() {
     if (this.isAutoUpdating || this.abortController) return;
 
-    const providerKey = this.ui.source.value;
-    const provider = this.providers[providerKey];
     const ticker = this.ui.ticker.value.trim().toUpperCase();
+    let providerKey = this.ui.source.value;
+    if (this._isFormula(ticker)) {
+      providerKey = "formula";
+      this.ui.source.value = "formula";
+    }
+    const provider = this.providers[providerKey];
     const interval = this.ui.interval.value;
 
     if (!ticker || !provider) return;
@@ -265,11 +309,16 @@
   // === ОСНОВНАЯ ЗАГРУЗКА ===
 
   async loadMarketData() {
-    const providerKey = this.ui.source.value;
-    const provider = this.providers[providerKey];
     const ticker = this.ui.ticker.value.trim().toUpperCase();
+    let providerKey = this.ui.source.value;
+    if (this._isFormula(ticker)) {
+      providerKey = "formula";
+      this.ui.source.value = "formula";
+    }
+    const provider = this.providers[providerKey];
     const interval = this.ui.interval.value;
-    const daysBack = parseInt(this.ui.days.value, 10);
+    const iv = String(interval);
+    const daysBack = iv === "1" ? 3 : iv === "10" ? 14 : iv === "60" ? 60 : 365;
 
     if (!ticker) return this.setStatus("Введите тикер инструмента.");
 
@@ -379,9 +428,13 @@
       return;
     }
 
-    const providerKey = this.ui.source.value;
-    const provider = this.providers[providerKey];
     const ticker = this.ui.ticker.value.trim().toUpperCase();
+    let providerKey = this.ui.source.value;
+    if (this._isFormula(ticker)) {
+      providerKey = "formula";
+      this.ui.source.value = "formula";
+    }
+    const provider = this.providers[providerKey];
     const interval = this.ui.interval.value;
 
     if (!ticker || !provider) return;
@@ -474,23 +527,57 @@
     } catch (e) {}
   }
 
-  addCurrentToWatchlist() {
-    const source = this.ui.source.value;
-    const ticker = this.ui.ticker.value.trim().toUpperCase();
-    if (!ticker) return;
+  openWatchModal() {
+    // Предзаполняем текущими значениями из верхней панели
+    const currentTicker = this.ui.ticker.value.trim().toUpperCase();
+    const currentSource = this._isFormula(currentTicker)
+      ? "formula"
+      : this.ui.source.value;
 
-    const exists = this.watchlist.some(
+    this.ui.modalSource.value = currentSource;
+    this.ui.modalTicker.value = currentTicker;
+    this.ui.modalName.value = "";
+
+    this.ui.watchModal.style.display = "flex";
+    this.ui.modalTicker.focus();
+    this.ui.modalTicker.select();
+  }
+
+  closeWatchModal() {
+    this.ui.watchModal.style.display = "none";
+  }
+
+  saveFromWatchModal() {
+    const ticker = this.ui.modalTicker.value.trim().toUpperCase();
+    if (!ticker) {
+      this.ui.modalTicker.focus();
+      return;
+    }
+
+    const source = this._isFormula(ticker)
+      ? "formula"
+      : this.ui.modalSource.value;
+    const customName = this.ui.modalName.value.trim();
+
+    const existingIndex = this.watchlist.findIndex(
       (item) => item.source === source && item.ticker === ticker,
     );
-    if (!exists) {
-      this.watchlist.push({ source, ticker });
-      this._saveWatchlist();
-      this._renderWatchlist();
-      this.refreshWatchlistQuotes();
-      this.setStatus(`Тикер ${ticker} добавлен в Watchlist.`);
+
+    if (existingIndex !== -1) {
+      // Если тикер/формула уже есть — обновляем отображаемое имя
+      this.watchlist[existingIndex].name = customName;
+      this.setStatus(`Обновлено название для ${ticker}.`);
     } else {
-      this.setStatus(`Тикер ${ticker} уже есть в Watchlist.`);
+      this.watchlist.push({ source, ticker, name: customName });
+      this.setStatus(
+        `Инструмент «${customName || ticker}» добавлен в Watchlist.`,
+      );
     }
+
+    this._saveWatchlist();
+    this._renderWatchlist();
+    this.refreshWatchlistQuotes();
+    this.closeWatchModal();
   }
 
   removeFromWatchlist(source, ticker) {
@@ -510,24 +597,53 @@
   }
 
   async refreshWatchlistQuotes() {
-    // Группируем тикеры из списка по провайдерам (отдельно акции, отдельно индексы)
-    const grouped = {};
+    const grouped = { moex_shares: [], moex_index: [] };
+    const formulas = [];
+
     for (const item of this.watchlist) {
-      if (!grouped[item.source]) grouped[item.source] = [];
-      grouped[item.source].push(item.ticker);
+      if (item.source === "formula" || this._isFormula(item.ticker)) {
+        formulas.push(item);
+        // Добавляем все тикеры из формулы в запрос котировок
+        const subTickers = this.providers.formula.extractTickers(item.ticker);
+        for (const t of subTickers) {
+          if (!grouped.moex_shares.includes(t)) grouped.moex_shares.push(t);
+          if (!grouped.moex_index.includes(t)) grouped.moex_index.push(t);
+        }
+      } else if (grouped[item.source]) {
+        if (!grouped[item.source].includes(item.ticker)) {
+          grouped[item.source].push(item.ticker);
+        }
+      }
     }
 
+    // 1. Запрашиваем котировки по акциям и индексам
+    const flatPrices = {}; // { SBER: 310.5, IMOEX: 2800.1, ... }
     for (const [sourceKey, tickers] of Object.entries(grouped)) {
       const provider = this.providers[sourceKey];
-      if (!provider || typeof provider.fetchQuotes !== "function") continue;
+      if (!provider || tickers.length === 0) continue;
 
       try {
         const quotes = await provider.fetchQuotes(tickers);
         for (const [ticker, data] of Object.entries(quotes)) {
           this.quotesMap[`${sourceKey}:${ticker}`] = data;
+          if (data && data.price !== null && data.price !== undefined) {
+            flatPrices[ticker] = Number(data.price);
+          }
         }
-      } catch (e) {
-        // Игнорируем одиночные сбои котировок панели, чтобы не мешать основному статусу
+      } catch (e) {}
+    }
+
+    // 2. Вычисляем текущие значения для всех формул в Watchlist
+    for (const item of formulas) {
+      const val = this.providers.formula.evaluateExpression(
+        item.ticker,
+        flatPrices,
+      );
+      if (val !== null) {
+        this.quotesMap[`formula:${item.ticker}`] = {
+          price: Number(val.toFixed(4)),
+          changePercent: null,
+        };
       }
     }
 
@@ -568,14 +684,21 @@
         colorClass = val > 0 ? "up" : val < 0 ? "down" : "flat";
       }
 
-      const badge =
-        item.source === "moex_index"
-          ? '<span class="watch-badge">IDX</span>'
-          : "";
+      let badge = "";
+      if (item.source === "moex_index")
+        badge = '<span class="watch-badge">IDX</span>';
+      if (item.source === "formula")
+        badge = '<span class="watch-badge" style="color:#64b5f6;">ƒx</span>';
+
+      const titleText = item.name ? item.name : item.ticker;
+      const subText = item.name
+        ? `<div class="watch-sub" title="${item.ticker}">${item.ticker}</div>`
+        : "";
 
       row.innerHTML = `
                 <div class="watch-left">
-                    <div class="watch-ticker">${item.ticker} ${badge}</div>
+                    <div class="watch-ticker">${titleText} ${badge}</div>
+                    ${subText}
                 </div>
                 <div class="watch-right">
                     <div class="watch-quotes">
@@ -598,6 +721,9 @@
 
       container.appendChild(row);
     }
+  }
+  _isFormula(tickerStr) {
+    return /[+\-*/()]/.test(tickerStr);
   }
 }
 

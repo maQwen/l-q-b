@@ -1,16 +1,4 @@
-﻿// Базовый класс (интерфейс для всех источников)
-class BaseDataProvider {
-  constructor(name) {
-    this.name = name;
-  }
-
-  // Метод должен возвращать массив: [{ time, open, high, low, close, volume }, ...]
-  async fetchCandles(params, onProgress, signal) {
-    throw new Error("Метод fetchCandles() должен быть реализован в наследнике");
-  }
-}
-
-// 1. Провайдер Московской биржи (MOEX ISS)
+﻿// Провайдер Московской биржи (MOEX ISS)
 class MoexDataProvider extends BaseDataProvider {
   constructor(board = "TQBR", market = "shares", engine = "stock") {
     super("MOEX");
@@ -33,14 +21,13 @@ class MoexDataProvider extends BaseDataProvider {
     onProgress = null,
     signal = null,
   ) {
-    //async fetchCandles({ ticker, fromDate, interval, reverse = false, limitTotal = null }, onProgress = null, signal = null) {
     const maxToFetch = limitTotal || this.maxCandles;
     let baseUrl =
       "https://iss.moex.com/iss/" +
       `engines/${this.engine}/markets/${this.market}/boards/${this.board}/securities/` +
       encodeURIComponent(ticker) +
       `/candles.json?from=${fromDate}&interval=${interval}` +
-      `&iss.meta=off&candles.columns=begin,open,high,low,close,volume`;
+      `&iss.meta=off`;
 
     if (tillDate) {
       baseUrl += `&till=${tillDate}`;
@@ -57,8 +44,7 @@ class MoexDataProvider extends BaseDataProvider {
     while (allRows.length < maxToFetch) {
       if (signal && signal.aborted) break;
 
-      const limit = Math.min(this.packSize, maxToFetch - allRows.length);
-      const url = `${baseUrl}&start=${start}&limit=${limit}`;
+      const url = `${baseUrl}&start=${start}`;
 
       const response = await fetch(url, { signal });
       if (!response.ok) throw new Error(`MOEX HTTP ${response.status}`);
@@ -68,13 +54,18 @@ class MoexDataProvider extends BaseDataProvider {
         columns = json.candles.columns;
       }
 
-      const rows = json.candles && json.candles.data ? json.candles.data : [];
+      let rows = json.candles && json.candles.data ? json.candles.data : [];
       if (rows.length === 0) break;
+
+      const remaining = maxToFetch - allRows.length;
+      if (rows.length > remaining) {
+        rows = rows.slice(0, remaining);
+      }
 
       allRows = allRows.concat(rows);
       if (onProgress) onProgress(allRows.length);
 
-      if (rows.length < limit) break;
+      if (rows.length < this.packSize || allRows.length >= maxToFetch) break;
 
       start += rows.length;
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -107,7 +98,7 @@ class MoexDataProvider extends BaseDataProvider {
 
     const idxSec = cols.indexOf("SECID");
     const idxLast = cols.indexOf("LAST");
-    const idxCurVal = cols.indexOf("CURRENTVALUE"); // Для индексов (IMOEX/RTSI) цена лежит в CURRENTVALUE
+    const idxCurVal = cols.indexOf("CURRENTVALUE");
     const idxChange = cols.indexOf("LASTTOPREVPRICE");
 
     const result = {};
@@ -156,47 +147,5 @@ class MoexDataProvider extends BaseDataProvider {
         volume: idxVol !== -1 ? row[idxVol] : 0,
       };
     });
-  }
-}
-
-// 2. Провайдер локальных файлов (CSV / JSON)
-class FileDataProvider extends BaseDataProvider {
-  constructor() {
-    super("FILE");
-  }
-
-  async fetchCandles({ file }) {
-    const text = await file.text();
-    const trimmed = text.trim();
-
-    if (file.name.toLowerCase().endsWith(".json")) {
-      return JSON.parse(trimmed);
-    }
-
-    const lines = trimmed.split(/\r?\n/);
-    const sep = lines.includes(";") ? ";" : ",";
-    const startIdx = isNaN(parseFloat(lines.split(sep))) ? 1 : 0;
-    const result = [];
-
-    for (let i = startIdx; i < lines.length; i++) {
-      const cols = lines[i].split(sep);
-      if (cols.length >= 5) {
-        const rawTime = cols.trim();
-        const timeVal =
-          rawTime.length > 10
-            ? Math.floor(Date.parse(rawTime.replace(" ", "T") + "Z") / 1000)
-            : rawTime;
-
-        result.push({
-          time: timeVal,
-          open: parseFloat(cols),
-          high: parseFloat(cols),
-          low: parseFloat(cols),
-          close: parseFloat(cols),
-          volume: cols ? parseFloat(cols) : 0,
-        });
-      }
-    }
-    return result;
   }
 }

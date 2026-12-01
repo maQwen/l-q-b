@@ -221,6 +221,84 @@
         display: flex;
         justify-content: space-between;
       }
+      /* Модальное окно */
+      .modal-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(10, 14, 23, 0.75);
+        z-index: 100;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        backdrop-filter: blur(2px);
+      }
+      .modal-card {
+        background: #1e222d;
+        border: 1px solid #363a45;
+        border-radius: 8px;
+        width: 460px;
+        max-width: 92vw;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+        overflow: hidden;
+      }
+      .modal-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 12px 16px;
+        border-bottom: 1px solid #2a2e39;
+        font-weight: 600;
+        font-size: 14px;
+        color: #ffffff;
+      }
+      .modal-close {
+        background: transparent;
+        color: #787b86;
+        font-size: 18px;
+        padding: 0 6px;
+      }
+      .modal-close:hover {
+        color: #ffffff;
+        background: #2a2e39;
+      }
+      .modal-body {
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .modal-label {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-size: 13px;
+        color: #9598a1;
+      }
+      .modal-label input,
+      .modal-label select {
+        width: 100%;
+        padding: 9px 11px;
+        font-size: 14px;
+      }
+      .modal-footer {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+        padding: 12px 16px;
+        background: #181c27;
+        border-top: 1px solid #2a2e39;
+      }
+
+      /* Подзаголовок с формулой/тикером под названием в Watchlist */
+      .watch-sub {
+        font-size: 11px;
+        color: #787b86;
+        font-family: monospace, sans-serif;
+        max-width: 135px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
     </style>
   </head>
   <body>
@@ -237,9 +315,7 @@
         placeholder="Тикер"
         style="width: 95px; text-transform: uppercase"
       />
-      <button id="addWatchBtn" title="Добавить текущий тикер в Watchlist">
-        ★
-      </button>
+      <button id="addWatchBtn" title="Добавить тикер в Watchlist">★</button>
 
       <select id="intervalSelect">
         <option value="1" selected>1 Минута (M1)</option>
@@ -251,14 +327,6 @@
       <select id="chartTypeSelect" title="Вид графика">
         <option value="candles" selected>Свечи</option>
         <option value="line">Линия</option>
-      </select>
-
-      <select id="daysSelect">
-        <option value="1">За 1 день</option>
-        <option value="3" selected>За 3 дня</option>
-        <option value="7">За 7 дней</option>
-        <option value="30">За 30 дней</option>
-        <option value="365">За 1 год</option>
       </select>
 
       <button id="loadBtn">Загрузить</button>
@@ -315,8 +383,58 @@
       <span style="color: #5d606b">MOEX ISS + IndexedDB</span>
     </div>
 
+    <!-- Модальное окно добавления инструмента / формулы в Watchlist -->
+    <div id="watchModal" class="modal-overlay" style="display: none">
+      <div class="modal-card">
+        <div class="modal-header">
+          <span>Добавить в избранное (Watchlist)</span>
+          <button id="closeModalBtn" class="modal-close" title="Закрыть">
+            ×
+          </button>
+        </div>
+        <div class="modal-body">
+          <label class="modal-label">
+            Тип источника:
+            <select id="modalSourceSelect">
+              <option value="moex_shares">MOEX Акции (TQBR)</option>
+              <option value="moex_index">MOEX Индексы (SNDX)</option>
+              <option value="formula">Расчётная формула (ƒx)</option>
+            </select>
+          </label>
+
+          <label class="modal-label">
+            Тикер или формула:
+            <input
+              type="text"
+              id="modalTickerInput"
+              placeholder="Например: TATNP/TATN или (SBER - 1.05 * SBERP)"
+              style="text-transform: uppercase; font-family: monospace"
+            />
+          </label>
+
+          <label class="modal-label">
+            Отображаемое имя (необязательно):
+            <input
+              type="text"
+              id="modalNameInput"
+              placeholder="Например: Татнефть Преф/Обычка"
+            />
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button id="cancelModalBtn" style="background: #434651">
+            Отмена
+          </button>
+          <button id="saveModalBtn">Добавить</button>
+        </div>
+      </div>
+    </div>
+
     <script src="js/cache.js"></script>
-    <script src="js/providers.js"></script>
+    <script src="js/providers/base-provider.js"></script>
+    <script src="js/providers/moex-provider.js"></script>
+    <script src="js/providers/file-provider.js"></script>
+    <script src="js/providers/formula-provider.js"></script>
     <script src="js/chart-view.js"></script>
     <script src="js/app.js"></script>
   </body>
