@@ -87,7 +87,7 @@ class MoexDataProvider extends BaseDataProvider {
       "https://iss.moex.com/iss/" +
       `engines/${this.engine}/markets/${this.market}/boards/${this.board}/securities.json` +
       `?iss.meta=off&iss.only=marketdata&securities=${secList}` +
-      `&marketdata.columns=SECID,LAST,LASTTOPREVPRICE,CURRENTVALUE`;
+      `&marketdata.columns=SECID,LAST,LASTTOPREVPRICE,CURRENTVALUE,LOW,HIGH,VOLTODAY`;
 
     const response = await fetch(url);
     if (!response.ok) throw new Error(`MOEX Quotes HTTP ${response.status}`);
@@ -100,6 +100,9 @@ class MoexDataProvider extends BaseDataProvider {
     const idxLast = cols.indexOf("LAST");
     const idxCurVal = cols.indexOf("CURRENTVALUE");
     const idxChange = cols.indexOf("LASTTOPREVPRICE");
+    const idxLow = cols.indexOf("LOW");
+    const idxHigh = cols.indexOf("HIGH");
+    const idxVol = cols.indexOf("VOLTODAY");
 
     const result = {};
     for (const row of rows) {
@@ -114,6 +117,9 @@ class MoexDataProvider extends BaseDataProvider {
       result[secId] = {
         price,
         changePercent: idxChange !== -1 ? row[idxChange] : null,
+        low: idxLow !== -1 ? row[idxLow] : null,
+        high: idxHigh !== -1 ? row[idxHigh] : null,
+        volume: idxVol !== -1 ? row[idxVol] : null,
       };
     }
     return result;

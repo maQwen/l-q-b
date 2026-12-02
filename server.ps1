@@ -1,5 +1,5 @@
 ﻿$port = 8080
-$root = $PSScriptRoot
+$root = Join-Path $PSScriptRoot "app"
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://localhost:$port/")
 $listener.Start()

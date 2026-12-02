@@ -384,3 +384,10 @@ input[type="file"] {
   color: #ffffff;
   border-color: #2962ff;
 }
+.watch-range {
+  font-size: 10px;
+  color: #787b86;
+  font-family: monospace, sans-serif;
+  margin-top: 2px;
+  white-space: nowrap;
+}

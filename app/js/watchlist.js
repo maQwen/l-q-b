@@ -388,6 +388,14 @@
     this.render();
   }
 
+  _formatVolume(vol) {
+    if (vol === null || vol === undefined) return "";
+    if (vol >= 1e9) return (vol / 1e9).toFixed(2) + "B";
+    if (vol >= 1e6) return (vol / 1e6).toFixed(2) + "M";
+    if (vol >= 1e3) return (vol / 1e3).toFixed(1) + "K";
+    return vol.toLocaleString("ru-RU");
+  }
+
   render() {
     if (this.ui.listSelect) {
       this.ui.listSelect.innerHTML = "";
@@ -448,6 +456,37 @@
       if (item.source === "formula")
         badge = '<span class="watch-badge" style="color:#64b5f6;">ƒx</span>';
 
+      const hasRange =
+        quote &&
+        quote.low !== null &&
+        quote.low !== undefined &&
+        quote.high !== null &&
+        quote.high !== undefined;
+
+      const metaParts = [];
+      if (
+        quote &&
+        quote.low !== null &&
+        quote.low !== undefined &&
+        quote.high !== null &&
+        quote.high !== undefined
+      ) {
+        metaParts.push(`L:${quote.low} H:${quote.high}`);
+      }
+      if (
+        quote &&
+        quote.volume !== null &&
+        quote.volume !== undefined &&
+        quote.volume > 0
+      ) {
+        metaParts.push(`V:${this._formatVolume(quote.volume)}`);
+      }
+
+      const rangeText =
+        metaParts.length > 0
+          ? `<div class="watch-range" title="Мин/Макс и объём торгов в шт. за день">${metaParts.join(" · ")}</div>`
+          : "";
+
       const titleText = item.name ? item.name : item.ticker;
       const subText = item.name
         ? `<div class="watch-sub" title="${item.ticker}">${item.ticker}</div>`
@@ -457,6 +496,7 @@
                 <div class="watch-left">
                     <div class="watch-ticker">${titleText} ${badge}</div>
                     ${subText}
+                    ${rangeText}
                 </div>
                 <div class="watch-right">
                     <div class="watch-quotes">
