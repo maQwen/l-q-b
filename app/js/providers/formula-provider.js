@@ -1,11 +1,11 @@
 ﻿// Провайдер расчётных формул (поддерживает префиксы MOEX:SBER, IDX:IMOEX, CRYPTO:BTCUSDT, US:SPX и автоопределение)
 class FormulaDataProvider extends BaseDataProvider {
-  constructor(providersMap, cache) {
+  constructor(providersMap, cache, repository = null) {
     super("FORMULA");
     this.providersMap = providersMap;
     this.cache = cache;
+    this.repo = repository;
 
-    // Словарь коротких алиасов префиксов -> ключи в this.providersMap
     this.prefixAliases = {
       MOEX: "moex_shares",
       TQBR: "moex_shares",
@@ -102,15 +102,20 @@ class FormulaDataProvider extends BaseDataProvider {
     signal,
   ) {
     const { symbol, candidateKeys } = parsedToken;
+    const baseInterval = this.repo
+      ? this.repo.getIntervalConfig(interval).baseInterval
+      : interval;
+    const finalize = (bars) =>
+      this.repo ? this.repo.resampleCandles(bars, interval) : bars;
 
     for (const sourceKey of candidateKeys) {
       const provider = this.providersMap[sourceKey];
       if (!provider) continue;
 
-      const cacheKey = `${sourceKey}_${symbol}_${interval}`;
+      const cacheKey = `${sourceKey}_${symbol}_${baseInterval}`;
       const cached = reverse
         ? []
-        : await this.cache.get(cacheKey, interval, fromDate);
+        : await this.cache.get(cacheKey, baseInterval, fromDate);
 
       if (!reverse && !tillDate && cached.length > 0) {
         const firstItem = cached.at(0);
@@ -128,18 +133,25 @@ class FormulaDataProvider extends BaseDataProvider {
               : new Date(lastItem.time * 1000).toISOString().slice(0, 10);
 
           const tail = await provider.fetchCandles(
-            { ticker: symbol, fromDate: lastDate, interval },
+            { ticker: symbol, fromDate: lastDate, interval: baseInterval },
             null,
             signal,
           );
           const merged = this.cache.merge(cached, tail);
-          await this.cache.set(cacheKey, interval, merged);
-          return merged;
+          await this.cache.set(cacheKey, baseInterval, merged);
+          return finalize(merged);
         }
       }
 
       const fetched = await provider.fetchCandles(
-        { ticker: symbol, fromDate, tillDate, interval, reverse, limitTotal },
+        {
+          ticker: symbol,
+          fromDate,
+          tillDate,
+          interval: baseInterval,
+          reverse,
+          limitTotal,
+        },
         null,
         signal,
       );
@@ -147,10 +159,10 @@ class FormulaDataProvider extends BaseDataProvider {
       if (fetched.length > 0) {
         if (!reverse) {
           const merged = this.cache.merge(cached, fetched);
-          await this.cache.set(cacheKey, interval, merged);
-          return merged;
+          await this.cache.set(cacheKey, baseInterval, merged);
+          return finalize(merged);
         }
-        return fetched;
+        return finalize(fetched);
       }
     }
 
