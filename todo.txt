@@ -1,0 +1,2 @@
+﻿1. Смещение времени ипользовать не константой а 
+const offsetMinutes = new Date().getTimezoneOffset();
