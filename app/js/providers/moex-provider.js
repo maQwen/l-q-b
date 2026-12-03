@@ -1,7 +1,7 @@
 ﻿// Провайдер Московской биржи (MOEX ISS)
 class MoexDataProvider extends BaseDataProvider {
   constructor(board = "TQBR", market = "shares", engine = "stock") {
-    super("MOEX");
+    super("MOEX", ["1", "10", "60", "24"]);
     this.board = board;
     this.market = market;
     this.engine = engine;

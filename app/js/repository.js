@@ -17,23 +17,15 @@
     return this.isFormula(ticker) ? "formula" : requestedKey;
   }
 
-  getIntervalConfig(interval) {
-    const iv = String(interval);
-    const map = {
-      1: { baseInterval: "1", isAggregated: false, stepSec: 60 },
-      5: { baseInterval: "1", isAggregated: true, stepSec: 300 },
-      10: { baseInterval: "10", isAggregated: false, stepSec: 600 },
-      15: { baseInterval: "1", isAggregated: true, stepSec: 900 },
-      30: { baseInterval: "10", isAggregated: true, stepSec: 1800 },
-      60: { baseInterval: "60", isAggregated: false, stepSec: 3600 },
-      240: { baseInterval: "60", isAggregated: true, stepSec: 14400 },
-      24: { baseInterval: "24", isAggregated: false, stepSec: 86400 },
-    };
-    return map[iv] || { baseInterval: iv, isAggregated: false, stepSec: 60 };
+  getIntervalConfig(interval, provider = null) {
+    if (provider && typeof provider.getIntervalConfig === "function") {
+      return provider.getIntervalConfig(interval);
+    }
+    return new BaseDataProvider("DEFAULT").getIntervalConfig(interval);
   }
 
-  resampleCandles(candles, targetInterval) {
-    const cfg = this.getIntervalConfig(targetInterval);
+  resampleCandles(candles, targetInterval, provider = null) {
+    const cfg = this.getIntervalConfig(targetInterval, provider);
     if (!cfg.isAggregated || !candles || candles.length === 0) {
       return candles;
     }
@@ -107,11 +99,10 @@
     onStatus = null,
     signal = null,
   ) {
-    const { baseInterval } = this.getIntervalConfig(interval);
-
     for (const sourceKey of candidateKeys) {
       const provider = this.providers[sourceKey];
       if (!provider) continue;
+      const { baseInterval } = this.getIntervalConfig(interval, provider);
 
       const storageKey = `${sourceKey}_${ticker}_${baseInterval}`;
       const cachedData = reverse
@@ -182,7 +173,7 @@
           };
         }
         return {
-          bars: this.resampleCandles(fetchedBase, interval),
+          bars: this.resampleCandles(mergedBase, interval, provider),
           cachedCount: 0,
           sourceKey,
         };
@@ -232,7 +223,7 @@
   async fetchRecentTail({ sourceKey, ticker, interval }) {
     const providerKey = this.resolveProviderKey(sourceKey, ticker);
     const provider = this.providers[providerKey];
-    const { baseInterval } = this.getIntervalConfig(interval);
+    const { baseInterval } = this.getIntervalConfig(interval, provider);
 
     const storageKey = `${providerKey}_${ticker}_${baseInterval}`;
     const activeKey = `${providerKey}_${ticker}_${interval}`;
@@ -262,7 +253,11 @@
       await this.cache.set(storageKey, baseInterval, mergedBaseToday);
     }
 
-    const mergedToday = this.resampleCandles(mergedBaseToday, interval);
+    const mergedToday = this.resampleCandles(
+      mergedBaseToday,
+      interval,
+      provider,
+    );
     return { mergedToday, freshCandles: freshBase, cacheKey: activeKey };
   }
 
@@ -275,7 +270,7 @@
   }) {
     const providerKey = this.resolveProviderKey(sourceKey, ticker);
     const provider = this.providers[providerKey];
-    const { baseInterval } = this.getIntervalConfig(interval);
+    const { baseInterval } = this.getIntervalConfig(interval, provider);
     const storageKey = `${providerKey}_${ticker}_${baseInterval}`;
 
     const earliestDateStr = this.extractDateStr(earliestTime);
@@ -290,7 +285,11 @@
       baseInterval,
       newFromDate,
     );
-    const resampledCached = this.resampleCandles(cachedBase, interval);
+    const resampledCached = this.resampleCandles(
+      cachedBase,
+      interval,
+      provider,
+    );
     let combined = this.cache.merge(resampledCached, currentCandles);
 
     if (combined.length === currentCandles.length) {
@@ -304,7 +303,11 @@
       if (fetchedBase.length > 0) {
         await this.cache.set(storageKey, baseInterval, fetchedBase);
         const fullBaseSlice = this.cache.merge(cachedBase, fetchedBase);
-        const resampledFetched = this.resampleCandles(fullBaseSlice, interval);
+        const resampledFetched = this.resampleCandles(
+          fullBaseSlice,
+          interval,
+          provider,
+        );
         combined = this.cache.merge(resampledFetched, currentCandles);
       }
     }

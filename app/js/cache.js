@@ -1,112 +1,136 @@
 ﻿class CandleCache {
-  constructor(dbName = "TradingChartsCacheDB", storeName = "shards") {
-    this.dbName = dbName;
-    this.storeName = storeName;
-
-    // Время жизни (TTL) шардов в днях по таймфреймам (null = хранить бессрочно)
-    this.ttlDays = {
-      1: 14, // Минутки (шард = 1 день): храним 14 дней
-      10: 90, // 10-минутки (шард = 1 месяц): храним 90 дней
-      60: 365, // Часовики (шард = 1 месяц): храним 1 год
-      24: null, // Дневки (шард = 1 год): храним бессрочно
-    };
+  constructor() {
+    this.dbName = "TradingChartsCacheDB";
+    this.dbVersion = 3; // Поднимаем версию, чтобы гарантированно пересоздать структуру хранилища
+    this.storeName = "candle_shards";
+    this.dbPromise = null;
   }
 
-  openDB() {
-    return new Promise((resolve, reject) => {
-      // Версия 2: переход на шардированное хранение с метаданными updatedAt
-      const request = indexedDB.open(this.dbName, 2);
-      request.onupgradeneeded = (e) => {
-        const db = e.target.result;
-        if (db.objectStoreNames.contains("candles")) {
-          db.deleteObjectStore("candles");
+  _openDB() {
+    if (this.dbPromise) return this.dbPromise;
+
+    this.dbPromise = new Promise((resolve, reject) => {
+      const request = indexedDB.open(this.dbName, this.dbVersion);
+
+      request.onupgradeneeded = (event) => {
+        const db = event.target.result;
+        // Удаляем все старые таблицы от предыдущих версий
+        for (const name of Array.from(db.objectStoreNames)) {
+          db.deleteObjectStore(name);
         }
-        if (!db.objectStoreNames.contains(this.storeName)) {
-          db.createObjectStore(this.storeName);
-        }
+        const store = db.createObjectStore(this.storeName, { keyPath: "id" });
+        store.createIndex("baseKey", "baseKey", { unique: false });
+        store.createIndex("expiresAt", "expiresAt", { unique: false });
       };
+
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
+
+    return this.dbPromise;
   }
 
-  // Определяет имя шарда (период) в зависимости от таймфрейма и времени свечи
-  _getPeriodKey(timeVal, interval) {
-    const dateStr =
-      typeof timeVal === "string"
-        ? timeVal
-        : new Date(timeVal * 1000).toISOString().slice(0, 10); // YYYY-MM-DD
-
+  // Определяет период нарезки шардов и срок жизни (TTL) для каждого таймфрейма
+  _getShardConfig(interval) {
     const iv = String(interval);
-    if (iv === "1") return dateStr; // По дням: YYYY-MM-DD
-    if (iv === "10" || iv === "60") return dateStr.slice(0, 7); // По месяцам: YYYY-MM
-    return dateStr.slice(0, 4); // По годам (D1): YYYY
+    const dayMs = 86400000;
+
+    if (iv === "1" || iv === "5") {
+      return { type: "day", ttlMs: 14 * dayMs };
+    }
+    if (iv === "10" || iv === "15" || iv === "30") {
+      return { type: "month", ttlMs: 90 * dayMs };
+    }
+    if (iv === "60" || iv === "240") {
+      return { type: "month", ttlMs: 365 * dayMs };
+    }
+    // Дневные свечи ('24') — по годам без срока годности
+    return { type: "year", ttlMs: null };
   }
 
-  // Читает только те шарды, которые попадают в диапазон >= fromDate
-  async get(baseKey, interval, fromDate = null) {
-    const db = await this.openDB();
-    const minPeriod = fromDate ? this._getPeriodKey(fromDate, interval) : "";
-    const prefix = `${baseKey}_`;
+  // Вычисляет суффикс шарда ('YYYY-MM-DD', 'YYYY-MM' или 'YYYY') из времени свечи или строки даты
+  _getShardPeriod(timeOrDateStr, shardType) {
+    const dateStr =
+      typeof timeOrDateStr === "string"
+        ? timeOrDateStr
+        : new Date(timeOrDateStr * 1000).toISOString().slice(0, 10);
+
+    if (shardType === "day") return dateStr; // YYYY-MM-DD
+    if (shardType === "month") return dateStr.slice(0, 7); // YYYY-MM
+    return dateStr.slice(0, 4); // YYYY
+  }
+
+  async get(baseKey, interval, fromDate) {
+    const db = await this._openDB();
+    const cfg = this._getShardConfig(interval);
+    const minPeriod = this._getShardPeriod(fromDate, cfg.type);
+    const minId = `${baseKey}::${minPeriod}`;
+    const maxId = `${baseKey}::\uffff`;
+    const now = Date.now();
 
     return new Promise((resolve, reject) => {
       const tx = db.transaction(this.storeName, "readonly");
       const store = tx.objectStore(this.storeName);
-      const range = IDBKeyRange.bound(prefix, prefix + "\uffff");
-      const req = store.openCursor(range);
-      const allCandles = [];
+      const range = IDBKeyRange.bound(minId, maxId);
+      const request = store.getAll(range);
 
-      req.onsuccess = (e) => {
-        const cursor = e.target.result;
-        if (!cursor) {
-          // Сортируем объединённые бары из всех нужных шардов по времени
-          allCandles.sort((a, b) =>
-            a.time > b.time ? 1 : a.time < b.time ? -1 : 0,
-          );
-          return resolve(allCandles);
-        }
+      request.onsuccess = () => {
+        const shards = request.result || [];
+        const validCandles = [];
 
-        const period = cursor.key.slice(prefix.length);
-        if (!minPeriod || period >= minPeriod) {
-          const record = cursor.value;
-          if (record && Array.isArray(record.data)) {
-            allCandles.push(...record.data);
+        for (const shard of shards) {
+          if (shard.expiresAt && shard.expiresAt < now) continue;
+          if (Array.isArray(shard.candles)) {
+            validCandles.push(...shard.candles);
           }
         }
-        cursor.continue();
+
+        resolve(this.merge([], validCandles));
       };
-      req.onerror = () => reject(req.error);
+      request.onerror = () => reject(request.error);
     });
   }
 
-  // Группирует свечи по шардам и перезаписывает ТОЛЬКО затронутые периоды
   async set(baseKey, interval, candles) {
-    if (!candles || candles.length === 0) return;
+    if (!Array.isArray(candles) || candles.length === 0) return;
 
-    const groups = new Map();
+    const db = await this._openDB();
+    const cfg = this._getShardConfig(interval);
+    const now = Date.now();
+    const expiresAt = cfg.ttlMs ? now + cfg.ttlMs : null;
+
+    // Группируем свечи по шардам
+    const grouped = new Map();
     for (const bar of candles) {
-      const period = this._getPeriodKey(bar.time, interval);
-      if (!groups.has(period)) groups.set(period, []);
-      groups.get(period).push(bar);
+      const period = this._getShardPeriod(bar.time, cfg.type);
+      if (!grouped.has(period)) grouped.set(period, []);
+      grouped.get(period).push(bar);
     }
 
-    const db = await this.openDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(this.storeName, "readwrite");
       const store = tx.objectStore(this.storeName);
-      const now = Date.now();
 
-      for (const [period, bars] of groups.entries()) {
-        const shardKey = `${baseKey}_${period}`;
-        store.put(
-          {
-            interval: String(interval),
+      for (const [period, newBars] of grouped.entries()) {
+        const id = `${baseKey}::${period}`;
+        const getReq = store.get(id);
+
+        getReq.onsuccess = () => {
+          const existing = getReq.result;
+          const oldBars =
+            existing && (!existing.expiresAt || existing.expiresAt >= now)
+              ? existing.candles || []
+              : [];
+
+          const merged = this.merge(oldBars, newBars);
+          store.put({
+            id,
+            baseKey,
             period,
-            updatedAt: now,
-            data: bars,
-          },
-          shardKey,
-        );
+            expiresAt,
+            candles: merged,
+          });
+        };
       }
 
       tx.oncomplete = () => resolve();
@@ -114,62 +138,58 @@
     });
   }
 
-  // Автоматическая ротация: удаляет устаревшие шарды по TTL (вызывается в фоне)
   async cleanupExpired() {
-    const db = await this.openDB();
+    const db = await this._openDB();
     const now = Date.now();
-    let deletedCount = 0;
 
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve) => {
       const tx = db.transaction(this.storeName, "readwrite");
       const store = tx.objectStore(this.storeName);
-      const req = store.openCursor();
+      const request = store.openCursor();
 
-      req.onsuccess = (e) => {
-        const cursor = e.target.result;
+      request.onsuccess = (event) => {
+        const cursor = event.target.result;
         if (!cursor) return;
-
         const record = cursor.value;
-        if (record && record.interval) {
-          const maxDays = this.ttlDays[record.interval];
-          if (maxDays) {
-            // Проверяем возраст самого периода (напр. 2026-11-01) и время последнего обращения
-            const periodDateMs = Date.parse(record.period.padEnd(10, "-01"));
-            const ageDays = (now - periodDateMs) / 86400000;
-            const idleDays = (now - (record.updatedAt || now)) / 86400000;
-
-            // Удаляем, если сам период старше TTL и к нему не обращались дольше 3 дней
-            if (ageDays > maxDays && idleDays > 3) {
-              cursor.delete();
-              deletedCount++;
-            }
-          }
+        if (record.expiresAt && record.expiresAt < now) {
+          cursor.delete();
         }
         cursor.continue();
       };
 
-      tx.oncomplete = () => resolve(deletedCount);
-      tx.onerror = () => reject(tx.error);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
     });
   }
 
   async clearAll() {
-    const db = await this.openDB();
+    const db = await this._openDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(this.storeName, "readwrite");
-      const req = tx.objectStore(this.storeName).clear();
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
+      const store = tx.objectStore(this.storeName);
+      const request = store.clear();
+
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
     });
   }
 
   merge(oldData, newData) {
     const map = new Map();
-    for (const item of oldData) map.set(item.time, item);
-    for (const item of newData) map.set(item.time, item);
+    for (const bar of oldData || []) {
+      map.set(bar.time, bar);
+    }
+    for (const bar of newData || []) {
+      map.set(bar.time, bar);
+    }
 
-    return Array.from(map.values()).sort((a, b) =>
-      a.time > b.time ? 1 : a.time < b.time ? -1 : 0,
-    );
+    const merged = Array.from(map.values());
+    merged.sort((a, b) => {
+      if (typeof a.time === "string" && typeof b.time === "string") {
+        return a.time.localeCompare(b.time);
+      }
+      return Number(a.time) - Number(b.time);
+    });
+    return merged;
   }
 }
