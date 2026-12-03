@@ -88,15 +88,26 @@
     });
 
     const volumeOptions = {
-      priceFormat: { type: "volume" },
-      priceScaleId: "volume",
+      priceScaleId: "left",
+      base: 0,
+      priceFormat: {
+        type: "custom",
+        minMove: 1,
+        formatter: (val) => {
+          if (val < 0) return "";
+          return this._formatVolume(Math.round(val));
+        },
+      },
     };
     this.volumeSeries = isV5
       ? this.chart.addSeries(LightweightCharts.HistogramSeries, volumeOptions)
       : this.chart.addHistogramSeries(volumeOptions);
 
-    this.chart.priceScale("volume").applyOptions({
-      scaleMargins: { top: 0.8, bottom: 0 },
+    this.chart.priceScale("left").applyOptions({
+      visible: true,
+      autoScale: true,
+      borderColor: "#2b2b43",
+      scaleMargins: { top: 0.75, bottom: 0 },
     });
 
     this._initLegend();
@@ -236,6 +247,7 @@
 
   setData(candles) {
     this._applyAllSeries(candles);
+    this.chart.priceScale("left").applyOptions({ autoScale: true });
     if (this.lastBar) this._updateLegend(this.lastBar);
     this.chart.timeScale().fitContent();
   }
