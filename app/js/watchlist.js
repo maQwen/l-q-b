@@ -455,6 +455,8 @@
         badge = '<span class="watch-badge">IDX</span>';
       if (item.source === "formula")
         badge = '<span class="watch-badge" style="color:#64b5f6;">ƒx</span>';
+      if (item.source === "file")
+        badge = '<span class="watch-badge" style="color:#81c784;">FILE</span>';
 
       const hasRange =
         quote &&
@@ -637,5 +639,22 @@
     } catch (err) {
       this.onStatus(`Ошибка импорта: ${err.message}`);
     }
+  }
+
+  addItem(source, ticker, customName = "") {
+    const list = this.activeList;
+    const cleanTicker = ticker.trim().toUpperCase();
+    const idx = list.items.findIndex(
+      (it) => it.source === source && it.ticker === cleanTicker,
+    );
+
+    if (idx !== -1) {
+      if (customName) list.items[idx].name = customName;
+    } else {
+      list.items.push({ source, ticker: cleanTicker, name: customName });
+    }
+
+    this._saveState();
+    this.render();
   }
 }

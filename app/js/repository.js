@@ -4,7 +4,7 @@
     this.providers = {
       moex_shares: new MoexDataProvider("TQBR", "shares", "stock"),
       moex_index: new MoexDataProvider("SNDX", "index", "stock"),
-      file: new FileDataProvider(),
+      file: new FileDataProvider(this.cache),
     };
     this.providers.formula = new FormulaDataProvider(this.providers, this);
   }

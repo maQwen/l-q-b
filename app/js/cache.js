@@ -97,7 +97,8 @@
     const db = await this._openDB();
     const cfg = this._getShardConfig(interval);
     const now = Date.now();
-    const expiresAt = cfg.ttlMs ? now + cfg.ttlMs : null;
+    const isFile = baseKey.startsWith("file_");
+    const expiresAt = !isFile && cfg.ttlMs ? now + cfg.ttlMs : null;
 
     // Группируем свечи по шардам
     const grouped = new Map();

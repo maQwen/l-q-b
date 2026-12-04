@@ -11,6 +11,8 @@
       IDX: "moex_index",
       INDEX: "moex_index",
       SNDX: "moex_index",
+      FILE: "file",
+      CSV: "file",
     };
   }
 
