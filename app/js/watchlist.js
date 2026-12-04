@@ -657,4 +657,12 @@
     this._saveState();
     this.render();
   }
+
+  getItemName(source, ticker) {
+    const cleanTicker = (ticker || "").trim().toUpperCase();
+    const found = this.activeList.items.find(
+      (it) => it.source === source && it.ticker === cleanTicker,
+    );
+    return found && found.name ? found.name : "";
+  }
 }

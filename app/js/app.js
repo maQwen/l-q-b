@@ -9,7 +9,6 @@
     this.isAutoUpdating = false;
     this.isLoadingMore = false;
     this.noMoreHistory = false;
-    this.isFileMode = false;
     this.currentCandles = [];
     this.activeCacheKey = null;
     this.pendingFileCandles = [];
@@ -51,14 +50,34 @@
       },
       onStatus: (text) => this.setStatus(text),
       getCurrentSelection: () => ({
-        source: this.activeSource,
-        ticker: this.ui.ticker.value,
+        source: this.currentSource,
+        ticker: this.currentTicker,
       }),
     });
 
     this.chartView.onNeedMoreHistory = () => this.loadMoreHistory();
     this._bindEvents();
     this.watchlist.refreshQuotes();
+  }
+
+  get currentSource() {
+    return this.activeSource || this.ui.source.value || "moex_shares";
+  }
+
+  get currentTicker() {
+    return this.ui.ticker.value.trim().toUpperCase();
+  }
+
+  get currentInterval() {
+    return this.ui.interval.value;
+  }
+
+  get currentParams() {
+    return {
+      sourceKey: this.currentSource,
+      ticker: this.currentTicker,
+      interval: this.currentInterval,
+    };
   }
 
   _bindEvents() {
@@ -98,7 +117,6 @@
     });
 
     this.ui.interval.addEventListener("change", () => {
-      if (this.isFileMode) return;
       this.loadMarketData();
       this._restartAutoRefreshIfEnabled();
     });
@@ -185,123 +203,89 @@
   }
 
   async tickAutoRefresh() {
-    if (this.isAutoUpdating || this.abortController || this.isFileMode) return;
+    if (this.isAutoRefreshing || this.isLoadingMore || this.abortController)
+      return;
+    const { sourceKey, ticker, interval } = this.currentParams;
+    if (!ticker || this.currentCandles.length === 0) return;
 
-    const ticker = this.ui.ticker.value.trim().toUpperCase();
-    if (!ticker) return;
-
-    this.isAutoUpdating = true;
+    this.isAutoRefreshing = true;
     try {
       const { mergedToday, freshCandles, cacheKey } =
         await this.repo.fetchRecentTail({
-          sourceKey: this.activeSource || this.ui.source.value || "moex_shares",
+          sourceKey,
           ticker,
-          interval: this.ui.interval.value,
+          interval,
         });
 
-      if (freshCandles.length > 0) {
-        const chartLastBar = this.chartView.lastBar;
-        if (
-          this.currentCandles.length === 0 ||
-          !chartLastBar ||
-          this.activeCacheKey !== cacheKey
-        ) {
-          this.currentCandles = mergedToday;
-          this.chartView.setData(mergedToday);
-          this.activeCacheKey = cacheKey;
-        } else {
-          this.currentCandles = this.cache.merge(
-            this.currentCandles,
-            mergedToday,
-          );
-          const barsToUpdate = mergedToday.filter(
-            (bar) => bar.time >= chartLastBar.time,
-          );
-          for (const bar of barsToUpdate) {
-            this.chartView.updateBar(bar);
-          }
-        }
+      if (
+        cacheKey === this.currentCacheKey &&
+        freshCandles.length > 0 &&
+        mergedToday.length > 0
+      ) {
+        this.currentCandles = this.cache.merge(
+          this.currentCandles,
+          mergedToday,
+        );
+        this.chartView.updateBar(mergedToday.at(-1));
       }
-
       await this.watchlist.refreshQuotes();
-      const nowTime = new Date().toLocaleTimeString("ru-RU");
-      this.setStatus(
-        `Автообновление (${ticker}): актуально на ${nowTime} (на графике: ${this.currentCandles.length})`,
-      );
-    } catch (err) {
-      const nowTime = new Date().toLocaleTimeString("ru-RU");
-      const reason =
-        err.message === "Failed to fetch"
-          ? "нет связи с сервером MOEX (повтор по таймеру)"
-          : err.message;
-      this.setStatus(`Автообновление (${nowTime}): ${reason}`);
+    } catch (e) {
+      // Тихо пропускаем разовые сетевые сбои при фоновом опросе
     } finally {
-      this.isAutoUpdating = false;
+      this.isAutoRefreshing = false;
     }
   }
 
   async loadMarketData() {
-    const requestedSource =
-      this.activeSource || this.ui.source.value || "moex_shares";
-    const ticker = this.ui.ticker.value.trim().toUpperCase();
-    const interval = this.ui.interval.value;
+    const { sourceKey, ticker, interval } = this.currentParams;
+    if (!ticker) return this.setStatus("Введите тикер или формулу.");
 
-    const providerKey = this.repo.resolveProviderKey(requestedSource, ticker);
+    if (this.abortController) this.abortController.abort();
+    this.abortController = new AbortController();
+
+    const providerKey = this.repo.resolveProviderKey(sourceKey, ticker);
     this.activeSource = providerKey;
     if (providerKey !== "file") {
       this.ui.source.value = providerKey;
     }
 
-    if (!ticker) return this.setStatus("Введите тикер или формулу.");
-
-    this.isFileMode = false;
-
-    if (providerKey === "formula") {
+    // Для формул автоматически включаем линейный график, если выбраны свечи
+    if (providerKey === "formula" && this.ui.chartType.value === "candles") {
       this.ui.chartType.value = "line";
       this.chartView.setChartType("line");
     }
 
-    this.abortController = new AbortController();
     this.ui.loadBtn.disabled = true;
     this.ui.stopBtn.style.display = "inline-block";
 
     try {
       const { finalData, cachedCount, cacheKey } = await this.repo.loadSeries(
-        { sourceKey: providerKey, ticker, interval: this.ui.interval.value },
-        (msg) => this.setStatus(msg),
+        { sourceKey: providerKey, ticker, interval },
+        (statusText) => this.setStatus(statusText),
         this.abortController.signal,
       );
 
-      if (finalData.length === 0) {
-        return this.setStatus(`Нет данных по инструменту ${ticker}.`);
-      }
-
+      this.currentCacheKey = cacheKey;
       this.currentCandles = finalData;
-      this.noMoreHistory = false;
-      this.activeCacheKey = cacheKey;
 
-      const watchItem = this.watchlist.items.find(
-        (item) => item.source === providerKey && item.ticker === ticker,
-      );
-      const displayName =
-        watchItem && watchItem.name ? `${watchItem.name} (${ticker})` : ticker;
+      const customName = this.watchlist.getItemName(providerKey, ticker);
       const intervalLabel =
-        this.ui.interval.options[this.ui.interval.selectedIndex].text.match(
-          /\(([^)]+)\)/,
-        )?.[1] || this.ui.interval.value;
-
-      this.chartView.setTitle(`${displayName} · ${intervalLabel}`);
+        this.ui.interval.options[this.ui.interval.selectedIndex]?.text ||
+        interval;
+      this.chartView.setTitle(ticker, customName, intervalLabel);
       this.chartView.setData(finalData);
-      this.watchlist.render();
+
       this.setStatus(
-        `Готово: ${ticker} — всего ${finalData.length} свечей (в кэше было: ${cachedCount}).`,
+        finalData.length > 0
+          ? `Загружено ${finalData.length} свечей (из кэша: ${cachedCount}).`
+          : `Нет данных по ${ticker} за выбранный период.`,
       );
     } catch (err) {
-      this.setStatus(
-        err.name === "AbortError"
-          ? "Загрузка остановлена."
-          : `Ошибка: ${err.message}`,
-      );
+      if (err.name === "AbortError") {
+        this.setStatus("Загрузка отменена пользователем.");
+      } else {
+        this.setStatus(`Ошибка: ${err.message}`);
+      }
     } finally {
       this.ui.loadBtn.disabled = false;
       this.ui.stopBtn.style.display = "none";
@@ -310,24 +294,16 @@
   }
 
   async loadMoreHistory() {
-    if (
-      this.isLoadingMore ||
-      this.noMoreHistory ||
-      this.abortController ||
-      this.currentCandles.length === 0
-    ) {
-      return;
-    }
+    if (this.isLoadingMore || this.currentCandles.length === 0) return;
+    const { sourceKey, ticker, interval } = this.currentParams;
+    if (!ticker) return;
 
     this.isLoadingMore = true;
-
     const earliestTime = this.currentCandles.at(0).time;
-    const ticker = this.ui.ticker.value.trim().toUpperCase();
-    const interval = this.ui.interval.value;
 
     try {
       const res = await this.repo.loadOlderHistory({
-        sourceKey: this.activeSource || this.ui.source.value || "moex_shares",
+        sourceKey,
         ticker,
         interval,
         earliestTime,
@@ -336,22 +312,15 @@
 
       if (res.addedCount > 0) {
         this.currentCandles = res.combined;
-        this.chartView.prependData(this.currentCandles, res.addedCount);
+        this.chartView.prependData(this.currentCandles);
         this.setStatus(
-          `Подгружено +${res.addedCount} свечей (всего: ${this.currentCandles.length}).`,
-        );
-      } else {
-        this.noMoreHistory = true;
-        this.setStatus(
-          `Достигнуто начало доступной истории по ${ticker} (всего: ${this.currentCandles.length}).`,
+          `Подгружено +${res.addedCount} ранних свечей (всего ${this.currentCandles.length}).`,
         );
       }
     } catch (err) {
       this.setStatus(`Ошибка подгрузки истории: ${err.message}`);
     } finally {
-      setTimeout(() => {
-        this.isLoadingMore = false;
-      }, 300);
+      this.isLoadingMore = false;
     }
   }
 
