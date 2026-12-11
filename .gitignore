@@ -1,3 +1,17 @@
-﻿app/vendor/*
-.prettierrc
+﻿# Сторонние библиотеки и модули
+*/vendor/*
+modules/*
+!modules/.gitkeep
+*.dll
 
+# Базы данных SQLite и файлы журнала WAL
+data/*
+!data/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+
+# Инструменты и ОС
+.prettierrc
+.vscode/
+Thumbs.db

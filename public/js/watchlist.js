@@ -48,7 +48,7 @@
   get activeList() {
     return (
       this.state.lists.find((l) => l.id === this.state.activeId) ||
-      this.state.lists
+      this.state.lists[0]
     );
   }
 
@@ -119,7 +119,7 @@
     );
     this.ui.importInput.addEventListener("change", (e) => {
       this.importWatchlists(e.target.files[0]);
-      e.target.value = ""; // Сбрасываем input, чтобы можно было повторно импортировать тот же файл
+      e.target.value = "";
     });
   }
 
@@ -145,7 +145,7 @@
           return migrated;
         }
       }
-    } catch (e) {}
+    } catch (_) {}
 
     return {
       activeId: "list_main",
@@ -184,7 +184,7 @@
   _saveState() {
     try {
       localStorage.setItem(this.storageKey, JSON.stringify(this.state));
-    } catch (e) {}
+    } catch (_) {}
   }
 
   openListModal(mode) {
@@ -238,7 +238,7 @@
     this.state.lists = this.state.lists.filter(
       (l) => l.id !== this.state.activeId,
     );
-    this.state.activeId = this.state.lists.id;
+    this.state.activeId = this.state.lists[0].id;
 
     this._saveState();
     this.render();
@@ -251,7 +251,15 @@
     const ticker = current.ticker.trim().toUpperCase();
     const source = this.repo.resolveProviderKey(current.source, ticker);
 
-    this.ui.modalSource.value = source;
+    const hasOption = Array.from(this.ui.modalSource.options).some(
+      (o) => o.value === source,
+    );
+    if (hasOption) {
+      this.ui.modalSource.value = source;
+    } else if (this.ui.modalSource.options.length > 0) {
+      this.ui.modalSource.selectedIndex = 0;
+    }
+
     this.ui.modalTicker.value = ticker;
     this.ui.modalName.value = "";
 
@@ -262,6 +270,40 @@
 
   closeModal() {
     this.ui.modal.style.display = "none";
+  }
+
+  addItem(source, ticker, customName = "") {
+    const normTicker = ticker.trim().toUpperCase();
+    const normSource = this.repo.resolveProviderKey(source, normTicker);
+    const list = this.activeList;
+
+    const idx = list.items.findIndex(
+      (item) => item.source === normSource && item.ticker === normTicker,
+    );
+    if (idx !== -1) {
+      if (customName) list.items[idx].name = customName;
+    } else {
+      list.items.push({
+        source: normSource,
+        ticker: normTicker,
+        name: customName,
+      });
+    }
+
+    this._saveState();
+    this.render();
+    this.refreshQuotes();
+  }
+
+  getItemName(source, ticker) {
+    const normTicker = ticker.trim().toUpperCase();
+    for (const list of this.state.lists) {
+      const found = list.items.find(
+        (it) => it.source === source && it.ticker === normTicker,
+      );
+      if (found && found.name) return found.name;
+    }
+    return "";
   }
 
   saveFromModal() {
@@ -309,7 +351,7 @@
   }
 
   async refreshQuotes() {
-    const grouped = { moex_shares: [], moex_index: [] };
+    const grouped = {};
     const formulas = [];
     const formulaProvider = this.repo.providers.formula;
 
@@ -335,16 +377,16 @@
       }
     }
 
-    // 1. Запрашиваем котировки по каждому задействованному провайдеру
-    const pricesBySourceAndSymbol = {}; // { 'moex_shares:SBER': 310.5 }
+    const pricesBySourceAndSymbol = {};
     for (const [sourceKey, symbols] of Object.entries(grouped)) {
       const provider = this.repo.providers[sourceKey];
       if (
         !provider ||
         typeof provider.fetchQuotes !== "function" ||
         symbols.length === 0
-      )
+      ) {
         continue;
+      }
 
       try {
         const quotes = await provider.fetchQuotes(symbols);
@@ -356,10 +398,9 @@
             );
           }
         }
-      } catch (e) {}
+      } catch (_) {}
     }
 
-    // 2. Вычисляем значения формул в Watchlist с учётом префиксов
     for (const item of formulas) {
       const tokens = formulaProvider.extractTokens(item.ticker);
       const valuesObj = {};
@@ -450,20 +491,17 @@
         colorClass = val > 0 ? "up" : val < 0 ? "down" : "flat";
       }
 
+      const meta = this.repo.getSourceMeta(item.source);
       let badge = "";
-      if (item.source === "moex_index")
-        badge = '<span class="watch-badge">IDX</span>';
-      if (item.source === "formula")
-        badge = '<span class="watch-badge" style="color:#64b5f6;">ƒx</span>';
-      if (item.source === "file")
-        badge = '<span class="watch-badge" style="color:#81c784;">FILE</span>';
-
-      const hasRange =
-        quote &&
-        quote.low !== null &&
-        quote.low !== undefined &&
-        quote.high !== null &&
-        quote.high !== undefined;
+      if (meta && meta.badge) {
+        const styleAttr =
+          item.source === "formula"
+            ? ' style="color:#64b5f6;"'
+            : item.source === "file"
+              ? ' style="color:#81c784;"'
+              : "";
+        badge = `<span class="watch-badge"${styleAttr}>${meta.badge}</span>`;
+      }
 
       const metaParts = [];
       if (
@@ -495,19 +533,19 @@
         : "";
 
       row.innerHTML = `
-                <div class="watch-left">
-                    <div class="watch-ticker">${titleText} ${badge}</div>
-                    ${subText}
-                    ${rangeText}
-                </div>
-                <div class="watch-right">
-                    <div class="watch-quotes">
-                        <div class="watch-price">${priceText}</div>
-                        <div class="watch-change ${colorClass}">${changeText}</div>
-                    </div>
-                    <span class="watch-del" title="Удалить">×</span>
-                </div>
-            `;
+        <div class="watch-left">
+          <div class="watch-ticker">${titleText} ${badge}</div>
+          ${subText}
+          ${rangeText}
+        </div>
+        <div class="watch-right">
+          <div class="watch-quotes">
+            <div class="watch-price">${priceText}</div>
+            <div class="watch-change ${colorClass}">${changeText}</div>
+          </div>
+          <span class="watch-del" title="Удалить">×</span>
+        </div>
+      `;
 
       row.addEventListener("click", (e) => {
         if (e.target.classList.contains("watch-del")) return;
@@ -571,7 +609,6 @@
 
         for (const incList of parsed.lists) {
           const incName = incList.name.trim();
-          // Ищем совпадение по названию списка (без учёта регистра)
           const existingList = this.state.lists.find(
             (l) => l.name.trim().toLowerCase() === incName.toLowerCase(),
           );
@@ -625,7 +662,7 @@
       } else {
         const hasActive = parsed.lists.some((l) => l.id === parsed.activeId);
         if (!hasActive) {
-          parsed.activeId = parsed.lists.id;
+          parsed.activeId = parsed.lists[0].id;
         }
         this.state = parsed;
         this.onStatus(
@@ -639,30 +676,5 @@
     } catch (err) {
       this.onStatus(`Ошибка импорта: ${err.message}`);
     }
-  }
-
-  addItem(source, ticker, customName = "") {
-    const list = this.activeList;
-    const cleanTicker = ticker.trim().toUpperCase();
-    const idx = list.items.findIndex(
-      (it) => it.source === source && it.ticker === cleanTicker,
-    );
-
-    if (idx !== -1) {
-      if (customName) list.items[idx].name = customName;
-    } else {
-      list.items.push({ source, ticker: cleanTicker, name: customName });
-    }
-
-    this._saveState();
-    this.render();
-  }
-
-  getItemName(source, ticker) {
-    const cleanTicker = (ticker || "").trim().toUpperCase();
-    const found = this.activeList.items.find(
-      (it) => it.source === source && it.ticker === cleanTicker,
-    );
-    return found && found.name ? found.name : "";
   }
 }

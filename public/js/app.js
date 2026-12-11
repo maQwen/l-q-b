@@ -1,20 +1,19 @@
 ﻿class ChartApp {
   constructor() {
-    this.cache = new CandleCache();
-    this.repo = new MarketRepository(this.cache);
+    this.repo = new MarketRepository();
     this.chartView = new ChartView("chart");
 
     this.abortController = null;
     this.refreshTimer = null;
-    this.isAutoUpdating = false;
+    this.isAutoRefreshing = false;
     this.isLoadingMore = false;
-    this.noMoreHistory = false;
     this.currentCandles = [];
-    this.activeCacheKey = null;
+    this.currentCacheKey = null;
     this.pendingFileCandles = [];
 
     this.ui = {
       source: document.getElementById("sourceSelect"),
+      modalSource: document.getElementById("modalSourceSelect"),
       ticker: document.getElementById("tickerInput"),
       interval: document.getElementById("intervalSelect"),
       chartType: document.getElementById("chartTypeSelect"),
@@ -36,12 +35,12 @@
       fileExistingInfo: document.getElementById("fileExistingInfo"),
     };
 
-    this.activeSource = this.ui.source.value || "moex_shares";
+    this.activeSource = "moex_shares";
 
     this.watchlist = new WatchlistManager(this.repo, {
       onSelect: (source, ticker) => {
         this.activeSource = source;
-        if (source !== "file") {
+        if (source !== "file" && source !== "formula") {
           this.ui.source.value = source;
         }
         this.ui.ticker.value = ticker;
@@ -57,7 +56,46 @@
 
     this.chartView.onNeedMoreHistory = () => this.loadMoreHistory();
     this._bindEvents();
+  }
+
+  async init() {
+    await this.repo.initProviders();
+    this._populateSourceSelects();
+    this.watchlist.render();
     this.watchlist.refreshQuotes();
+    await this.loadMarketData();
+  }
+
+  _populateSourceSelects() {
+    const sources = this.repo.availableSources || [];
+    const prevTop = this.ui.source.value;
+
+    this.ui.source.innerHTML = "";
+    this.ui.modalSource.innerHTML = "";
+
+    for (const src of sources) {
+      const opt1 = document.createElement("option");
+      opt1.value = src.key;
+      opt1.textContent = src.title;
+      this.ui.source.appendChild(opt1);
+
+      const opt2 = document.createElement("option");
+      opt2.value = src.key;
+      opt2.textContent = src.title;
+      this.ui.modalSource.appendChild(opt2);
+    }
+
+    const formulaOpt = document.createElement("option");
+    formulaOpt.value = "formula";
+    formulaOpt.textContent = "Расчётная формула (ƒx)";
+    this.ui.modalSource.appendChild(formulaOpt);
+
+    if (sources.some((s) => s.key === prevTop)) {
+      this.ui.source.value = prevTop;
+    } else if (sources.length > 0) {
+      this.ui.source.value = sources[0].key;
+    }
+    this.activeSource = this.ui.source.value || "moex_shares";
   }
 
   get currentSource() {
@@ -91,7 +129,7 @@
     });
 
     this.ui.ticker.addEventListener("input", () => {
-      if (this.activeSource === "file") {
+      if (this.activeSource === "file" || this.activeSource === "formula") {
         this.activeSource = this.ui.source.value;
       }
     });
@@ -108,8 +146,12 @@
     });
 
     this.ui.clearCacheBtn.addEventListener("click", async () => {
-      await this.cache.clearAll();
-      this.setStatus("Кэш котировок полностью очищен.");
+      try {
+        await this.repo.clearCache();
+        this.setStatus("Серверный кэш SQLite полностью очищен.");
+      } catch (err) {
+        this.setStatus(`Ошибка очистки кэша: ${err.message}`);
+      }
     });
 
     this.ui.chartType.addEventListener("change", (e) => {
@@ -222,14 +264,14 @@
         freshCandles.length > 0 &&
         mergedToday.length > 0
       ) {
-        this.currentCandles = this.cache.merge(
+        this.currentCandles = this.repo.mergeBars(
           this.currentCandles,
           mergedToday,
         );
         this.chartView.updateBar(mergedToday.at(-1));
       }
       await this.watchlist.refreshQuotes();
-    } catch (e) {
+    } catch (_) {
       // Тихо пропускаем разовые сетевые сбои при фоновом опросе
     } finally {
       this.isAutoRefreshing = false;
@@ -245,11 +287,10 @@
 
     const providerKey = this.repo.resolveProviderKey(sourceKey, ticker);
     this.activeSource = providerKey;
-    if (providerKey !== "file") {
+    if (providerKey !== "file" && providerKey !== "formula") {
       this.ui.source.value = providerKey;
     }
 
-    // Для формул автоматически включаем линейный график, если выбраны свечи
     if (providerKey === "formula" && this.ui.chartType.value === "candles") {
       this.ui.chartType.value = "line";
       this.chartView.setChartType("line");
@@ -259,7 +300,7 @@
     this.ui.stopBtn.style.display = "inline-block";
 
     try {
-      const { finalData, cachedCount, cacheKey } = await this.repo.loadSeries(
+      const { finalData, cacheKey } = await this.repo.loadSeries(
         { sourceKey: providerKey, ticker, interval },
         (statusText) => this.setStatus(statusText),
         this.abortController.signal,
@@ -275,9 +316,10 @@
       this.chartView.setTitle(ticker, customName, intervalLabel);
       this.chartView.setData(finalData);
 
+      const staleNote = this.repo.isOfflineStale ? " [офлайн-кэш]" : "";
       this.setStatus(
         finalData.length > 0
-          ? `Загружено ${finalData.length} свечей (из кэша: ${cachedCount}).`
+          ? `Загружено ${finalData.length} свечей${staleNote}.`
           : `Нет данных по ${ticker} за выбранный период.`,
       );
     } catch (err) {
@@ -332,7 +374,9 @@
   async loadFromFile(file) {
     if (!file) return;
     try {
-      const candles = await this.repo.providers.file.fetchCandles({ file });
+      const candles = await this.repo.providers.fileParser.fetchCandles({
+        file,
+      });
       if (!candles || candles.length === 0) {
         return this.setStatus(
           `Файл ${file.name} не содержит корректных свечей.`,
@@ -341,7 +385,6 @@
 
       this.pendingFileCandles = candles;
 
-      // Убираем расширение и суффиксы лет/дат (например, SBER_2024 -> SBER), чтобы файлы легко склеивались
       const baseName = file.name
         .replace(/\.[^/.]+$/, "")
         .toUpperCase()
@@ -378,13 +421,12 @@
       return;
     }
 
-    const storageKey = `file_${ticker}_${interval}`;
-    const existing = await this.cache.get(storageKey, interval, "1970-01-01");
+    const existing = await this.repo.getFileCandles(ticker, interval);
 
     if (existing.length > 0) {
       const fromStr = this.repo.extractDateStr(existing.at(0).time);
       const toStr = this.repo.extractDateStr(existing.at(-1).time);
-      infoEl.innerHTML = `В базе уже есть <b>${existing.length}</b> свечей (${fromStr} — ${toStr}). Новые данные дополнят и обновят этот ряд.`;
+      infoEl.innerHTML = `В базе SQLite уже есть <b>${existing.length}</b> свечей (${fromStr} — ${toStr}). Новые данные дополнят и обновят этот ряд.`;
       infoEl.style.color = "#81c784";
       infoEl.style.display = "block";
     } else {
@@ -411,43 +453,44 @@
 
     if (!candles || candles.length === 0) return this.closeFileSaveModal();
 
-    const storageKey = `file_${ticker}_${interval}`;
-    const beforeBars = await this.cache.get(storageKey, interval, "1970-01-01");
+    try {
+      const beforeBars = await this.repo.getFileCandles(ticker, interval);
+      const res = await this.repo.importFileCandles(ticker, interval, candles);
 
-    // cache.set автоматически объединяет шарды и перезаписывает пересекающиеся бары по ключу time
-    await this.cache.set(storageKey, interval, candles);
-    const afterBars = await this.cache.get(storageKey, interval, "1970-01-01");
+      if (addToWatch) {
+        this.watchlist.addItem("file", ticker, customName);
+      }
 
-    if (addToWatch) {
-      this.watchlist.addItem("file", ticker, customName);
+      this.activeSource = "file";
+      this.ui.ticker.value = ticker;
+      this.ui.interval.value = interval;
+
+      this.closeFileSaveModal();
+      await this.loadMarketData();
+
+      const firstDate = this.repo.extractDateStr(res.firstTime);
+      const lastDate = this.repo.extractDateStr(res.lastTime);
+      const addedNet = res.totalCount - beforeBars.length;
+      const overlapCount = candles.length - addedNet;
+
+      const details =
+        beforeBars.length > 0
+          ? `добавлено ${addedNet} новых, обновлено пересечений: ${overlapCount}, всего: ${res.totalCount}`
+          : `загружено ${res.totalCount} свечей`;
+
+      this.setStatus(
+        `FILE:${ticker} (${firstDate} — ${lastDate}): ${details}.`,
+      );
+    } catch (err) {
+      this.setStatus(`Ошибка сохранения файла: ${err.message}`);
     }
-
-    this.activeSource = "file";
-    this.ui.ticker.value = ticker;
-    this.ui.interval.value = interval;
-
-    this.closeFileSaveModal();
-    await this.loadMarketData();
-
-    const firstDate = this.repo.extractDateStr(afterBars.at(0).time);
-    const lastDate = this.repo.extractDateStr(afterBars.at(-1).time);
-    const addedNet = afterBars.length - beforeBars.length;
-    const overlapCount = candles.length - addedNet;
-
-    const details =
-      beforeBars.length > 0
-        ? `добавлено ${addedNet} новых, обновлено пересечений: ${overlapCount}, всего: ${afterBars.length}`
-        : `загружено ${afterBars.length} свечей`;
-
-    this.setStatus(`FILE:${ticker} (${firstDate} — ${lastDate}): ${details}.`);
   }
 }
 
-window.addEventListener("DOMContentLoaded", () => {
+window.addEventListener("DOMContentLoaded", async () => {
   try {
     const app = new ChartApp();
-    app.cache.cleanupExpired().catch(() => {});
-    app.loadMarketData();
+    await app.init();
   } catch (err) {
     document.getElementById("statusText").textContent = err.message;
   }

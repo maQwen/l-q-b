@@ -1,12 +1,114 @@
 ﻿class MarketRepository {
-  constructor(cache) {
-    this.cache = cache;
+  constructor() {
     this.providers = {
-      moex_shares: new MoexDataProvider("TQBR", "shares", "stock"),
-      moex_index: new MoexDataProvider("SNDX", "index", "stock"),
-      file: new FileDataProvider(this.cache),
+      file: new BackendDataProvider("FILE", "Локальный файл", null, {
+        key: "file",
+        title: "Локальный файл",
+        badge: "FILE",
+      }),
+      fileParser: new FileDataProvider(null),
     };
     this.providers.formula = new FormulaDataProvider(this.providers, this);
+
+    this.availableSources = [];
+    this.isOfflineStale = false;
+
+    // Регистрируем дефолтный набор до завершения запроса /api/providers
+    this._registerDefaultSources();
+  }
+
+  _registerDefaultSources() {
+    const defaults = [
+      {
+        id: "TQBR",
+        key: "moex_shares",
+        title: "MOEX Акции (TQBR)",
+        badge: "",
+        providerName: "MOEX",
+        nativeIntervals: ["1", "10", "60", "24"],
+      },
+      {
+        id: "SNDX",
+        key: "moex_index",
+        title: "MOEX Индексы (SNDX)",
+        badge: "IDX",
+        providerName: "MOEX",
+        nativeIntervals: ["1", "10", "60", "24"],
+      },
+    ];
+    this._applySourceConfigs(defaults);
+  }
+
+  _applySourceConfigs(configs) {
+    this.availableSources = configs;
+    for (const cfg of configs) {
+      this.providers[cfg.key] = new BackendDataProvider(
+        cfg.id,
+        cfg.providerName || cfg.id,
+        cfg.nativeIntervals,
+        cfg,
+      );
+    }
+    this.providers.formula = new FormulaDataProvider(this.providers, this);
+  }
+
+  // Загружает актуальный список источников и их нативных таймфреймов с сервера
+  async initProviders() {
+    try {
+      const response = await fetch("/api/providers");
+      if (!response.ok) return this.availableSources;
+
+      const json = await response.json();
+      const providers = Array.isArray(json.providers) ? json.providers : [];
+      const configs = [];
+
+      for (const prov of providers) {
+        const nativeIntervals = Array.isArray(prov.nativeIntervals)
+          ? prov.nativeIntervals.map((iv) =>
+              BackendDataProvider.fromApiInterval(iv),
+            )
+          : ["1", "10", "60", "24"];
+
+        for (const src of prov.sources || []) {
+          const id = typeof src === "string" ? src : src.id;
+          const key = typeof src === "string" ? id.toLowerCase() : src.key;
+          const title = typeof src === "string" ? id : src.title || id;
+          const badge = typeof src === "string" ? "" : src.badge || "";
+
+          configs.push({
+            id,
+            key,
+            title,
+            badge,
+            providerName: prov.name || prov.id,
+            nativeIntervals,
+          });
+        }
+      }
+
+      if (configs.length > 0) {
+        this._applySourceConfigs(configs);
+      }
+    } catch (_) {
+      // При старте в офлайне оставляем дефолтный набор источников
+    }
+    return this.availableSources;
+  }
+
+  getSourceMeta(sourceKey) {
+    if (sourceKey === "formula") {
+      return { key: "formula", title: "Расчётная формула (ƒx)", badge: "ƒx" };
+    }
+    if (sourceKey === "file") {
+      return { key: "file", title: "Локальный файл", badge: "FILE" };
+    }
+    return (
+      this.availableSources.find((s) => s.key === sourceKey) || {
+        key: sourceKey,
+        title: sourceKey,
+        badge: "",
+      }
+    );
   }
 
   isFormula(tickerStr) {
@@ -60,6 +162,19 @@
     return result;
   }
 
+  mergeBars(existing, incoming) {
+    if (!existing || existing.length === 0) return incoming || [];
+    if (!incoming || incoming.length === 0) return existing;
+
+    const map = new Map();
+    for (const bar of existing) map.set(bar.time, bar);
+    for (const bar of incoming) map.set(bar.time, bar);
+
+    return Array.from(map.values()).sort((a, b) =>
+      a.time < b.time ? -1 : a.time > b.time ? 1 : 0,
+    );
+  }
+
   getDefaultDaysBack(interval) {
     const iv = String(interval);
     if (iv === "1") return 3;
@@ -104,46 +219,8 @@
       if (!provider) continue;
       const { baseInterval } = this.getIntervalConfig(interval, provider);
 
-      const storageKey = `${sourceKey}_${ticker}_${baseInterval}`;
-      const cachedData = reverse
-        ? []
-        : await this.cache.get(storageKey, baseInterval, fromDate);
-
-      if (!reverse && !tillDate && cachedData.length > 0) {
-        const firstDate = this.extractDateStr(cachedData.at(0).time);
-        const lastDate = this.extractDateStr(cachedData.at(-1).time);
-
-        if (firstDate <= fromDate) {
-          if (onStatus)
-            onStatus(
-              `Из кэша: ${cachedData.length} базовых свечей. Догрузка с ${lastDate}...`,
-            );
-
-          const tail = await provider.fetchCandles(
-            { ticker, fromDate: lastDate, interval: baseInterval },
-            (count) => {
-              if (onStatus)
-                onStatus(`Догрузка ${ticker}: получено ${count} свечей...`);
-            },
-            signal,
-          );
-
-          const mergedBase = this.cache.merge(cachedData, tail);
-          await this.cache.set(storageKey, baseInterval, mergedBase);
-          return {
-            bars: this.resampleCandles(mergedBase, interval),
-            cachedCount: cachedData.length,
-            sourceKey,
-          };
-        }
-      }
-
       if (onStatus) {
-        const msg =
-          cachedData.length > 0
-            ? `Догрузка истории ${ticker} с ${fromDate}...`
-            : `Загрузка ${ticker} (${provider.name}) с ${fromDate}...`;
-        onStatus(msg);
+        onStatus(`Загрузка ${ticker} (${provider.name}) с ${fromDate}...`);
       }
 
       const fetchedBase = await provider.fetchCandles(
@@ -156,24 +233,18 @@
           limitTotal,
         },
         (count) => {
-          if (onStatus)
+          if (onStatus) {
             onStatus(`Загрузка ${ticker}: получено ${count} свечей...`);
+          }
         },
         signal,
       );
 
+      this.isOfflineStale = Boolean(provider.lastStale);
+
       if (fetchedBase.length > 0) {
-        if (!reverse) {
-          const mergedBase = this.cache.merge(cachedData, fetchedBase);
-          await this.cache.set(storageKey, baseInterval, mergedBase);
-          return {
-            bars: this.resampleCandles(mergedBase, interval),
-            cachedCount: cachedData.length,
-            sourceKey,
-          };
-        }
         return {
-          bars: this.resampleCandles(mergedBase, interval, provider),
+          bars: this.resampleCandles(fetchedBase, interval, provider),
           cachedCount: 0,
           sourceKey,
         };
@@ -224,40 +295,19 @@
     const providerKey = this.resolveProviderKey(sourceKey, ticker);
     const provider = this.providers[providerKey];
     const { baseInterval } = this.getIntervalConfig(interval, provider);
-
-    const storageKey = `${providerKey}_${ticker}_${baseInterval}`;
     const activeKey = `${providerKey}_${ticker}_${interval}`;
-
     const todayStr = new Date().toISOString().slice(0, 10);
-    const cachedToday = await this.cache.get(
-      storageKey,
-      baseInterval,
-      todayStr,
-    );
-    const fromDate =
-      cachedToday.length > 0
-        ? this.extractDateStr(cachedToday.at(-1).time)
-        : todayStr;
 
     const freshBase = await provider.fetchCandles({
       ticker,
-      fromDate,
+      fromDate: todayStr,
       interval: baseInterval,
       reverse: true,
       limitTotal: 50,
     });
 
-    let mergedBaseToday = cachedToday;
-    if (freshBase.length > 0) {
-      mergedBaseToday = this.cache.merge(cachedToday, freshBase);
-      await this.cache.set(storageKey, baseInterval, mergedBaseToday);
-    }
-
-    const mergedToday = this.resampleCandles(
-      mergedBaseToday,
-      interval,
-      provider,
-    );
+    this.isOfflineStale = Boolean(provider.lastStale);
+    const mergedToday = this.resampleCandles(freshBase, interval, provider);
     return { mergedToday, freshCandles: freshBase, cacheKey: activeKey };
   }
 
@@ -271,7 +321,6 @@
     const providerKey = this.resolveProviderKey(sourceKey, ticker);
     const provider = this.providers[providerKey];
     const { baseInterval } = this.getIntervalConfig(interval, provider);
-    const storageKey = `${providerKey}_${ticker}_${baseInterval}`;
 
     const earliestDateStr = this.extractDateStr(earliestTime);
     const earliestMs = Date.parse(earliestDateStr + "T00:00:00Z");
@@ -280,37 +329,21 @@
       .toISOString()
       .slice(0, 10);
 
-    const cachedBase = await this.cache.get(
-      storageKey,
-      baseInterval,
-      newFromDate,
-    );
-    const resampledCached = this.resampleCandles(
-      cachedBase,
+    const fetchedBase = await provider.fetchCandles({
+      ticker,
+      fromDate: newFromDate,
+      tillDate: earliestDateStr,
+      interval: baseInterval,
+      mode: "older",
+    });
+
+    this.isOfflineStale = Boolean(provider.lastStale);
+    const resampledFetched = this.resampleCandles(
+      fetchedBase,
       interval,
       provider,
     );
-    let combined = this.cache.merge(resampledCached, currentCandles);
-
-    if (combined.length === currentCandles.length) {
-      const fetchedBase = await provider.fetchCandles({
-        ticker,
-        fromDate: newFromDate,
-        tillDate: earliestDateStr,
-        interval: baseInterval,
-      });
-
-      if (fetchedBase.length > 0) {
-        await this.cache.set(storageKey, baseInterval, fetchedBase);
-        const fullBaseSlice = this.cache.merge(cachedBase, fetchedBase);
-        const resampledFetched = this.resampleCandles(
-          fullBaseSlice,
-          interval,
-          provider,
-        );
-        combined = this.cache.merge(resampledFetched, currentCandles);
-      }
-    }
+    const combined = this.mergeBars(resampledFetched, currentCandles);
 
     return {
       combined,
@@ -318,5 +351,40 @@
       newFromDate,
       earliestDateStr,
     };
+  }
+
+  // Чтение уже сохранённых свечей из файла на сервере (для подсказки в модалке)
+  async getFileCandles(ticker, interval) {
+    try {
+      return await this.providers.file.fetchCandles({
+        ticker,
+        fromDate: "1970-01-01",
+        interval,
+        mode: "history",
+      });
+    } catch (_) {
+      return [];
+    }
+  }
+
+  // Сохранение распарсенных из файла свечей в SQLite на сервере
+  async importFileCandles(ticker, interval, candles) {
+    const apiInterval = this.providers.file.toApiInterval(interval);
+    const response = await fetch("/api/candles/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ticker, interval: apiInterval, candles }),
+    });
+    if (!response.ok) {
+      throw new Error(`Ошибка импорта файла HTTP ${response.status}`);
+    }
+    return await response.json();
+  }
+
+  async clearCache() {
+    const response = await fetch("/api/cache/clear", { method: "POST" });
+    if (!response.ok) {
+      throw new Error(`Ошибка очистки кэша HTTP ${response.status}`);
+    }
   }
 }

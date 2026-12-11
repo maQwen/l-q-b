@@ -16,7 +16,6 @@
     <div class="toolbar">
       <select id="sourceSelect" title="Источник данных">
         <option value="moex_shares" selected>MOEX Акции (TQBR)</option>
-        <option value="moex_index">MOEX Индексы (SNDX)</option>
       </select>
 
       <input
@@ -141,7 +140,7 @@
 
     <div class="status">
       <span id="statusText">Инициализация...</span>
-      <span style="color: #5d606b">MOEX ISS + IndexedDB</span>
+      <span style="color: #5d606b">PowerShell Backend + SQLite</span>
     </div>
 
     <!-- Модальное окно добавления инструмента / формулы в Watchlist -->
@@ -156,11 +155,7 @@
         <div class="modal-body">
           <label class="modal-label">
             Тип источника:
-            <select id="modalSourceSelect">
-              <option value="moex_shares">MOEX Акции (TQBR)</option>
-              <option value="moex_index">MOEX Индексы (SNDX)</option>
-              <option value="formula">Расчётная формула (ƒx)</option>
-            </select>
+            <select id="modalSourceSelect"></select>
           </label>
 
           <label class="modal-label">
@@ -284,9 +279,8 @@
       </div>
     </div>
 
-    <script src="js/cache.js"></script>
     <script src="js/providers/base-provider.js"></script>
-    <script src="js/providers/moex-provider.js"></script>
+    <script src="js/providers/backend-provider.js"></script>
     <script src="js/providers/file-provider.js"></script>
     <script src="js/providers/formula-provider.js"></script>
     <script src="js/repository.js"></script>
