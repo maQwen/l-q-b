@@ -192,7 +192,7 @@ function Get-MoexCandles {
             $tillParam = if ($TillTs -gt 0) { "&till=$([Uri]::EscapeDataString((Format-MoexMskDateTime $TillTs)))" } else { '' }
 
             $start = 0
-            $maxPages = 2
+            $maxPages = 30
             for ($page = 0; $page -lt $maxPages; $page++) {
                 $url = "${basePath}?interval=${moexInt}&iss.meta=off${fromParam}${tillParam}&start=${start}"
                 $resp = Invoke-MoexRestJson -Url $url

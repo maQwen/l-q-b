@@ -307,8 +307,8 @@ function Clear-CacheDatabase {
 
     $db = Open-SqliteDatabase -Path $DbPath -BusyTimeoutMs 5000 -EnableWal
     try {
-        Invoke-SqliteQuery -Connection $db -Query "DELETE FROM candles;" | Out-Null
-        Invoke-SqliteQuery -Connection $db -Query "DELETE FROM cache_spans;" | Out-Null
+        Invoke-SqliteQuery -Connection $db -Query "DELETE FROM candles WHERE source <> 'FILE';" | Out-Null
+        Invoke-SqliteQuery -Connection $db -Query "DELETE FROM cache_spans WHERE source <> 'FILE';" | Out-Null
         Invoke-SqliteQuery -Connection $db -Query "VACUUM;" | Out-Null
     }
     finally {

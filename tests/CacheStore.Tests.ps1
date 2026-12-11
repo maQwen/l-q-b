@@ -151,11 +151,20 @@ Describe 'CacheStore (SQLite кэш свечей и котировок)' {
             $quote.stale | Should Be $true
         }
 
-        It 'Полностью очищает базу через Clear-CacheDatabase' {
+        It 'Очищает биржевой кэш через Clear-CacheDatabase, сохраняя импортированные файлы (FILE)' {
+            $fileBars = @(
+                [PSCustomObject]@{ ts = 1733875200; time = '2024-12-11'; open = 70.0; high = 72.0; low = 69.5; close = 71.5; volume = 1000 }
+            )
+            Save-CachedCandles -DbPath $TestDbPath -Source 'FILE' -Ticker 'BRENT' -Interval 'D1' -Candles $fileBars
+
             Clear-CacheDatabase -DbPath $TestDbPath
 
-            $res = Get-CachedCandles -DbPath $TestDbPath -Source 'TQBR' -Ticker 'SBER' -Interval 'D1' -AllowStale
-            $res | Should BeNullOrEmpty
+            $moexRes = Get-CachedCandles -DbPath $TestDbPath -Source 'TQBR' -Ticker 'SBER' -Interval 'D1' -AllowStale
+            $moexRes | Should BeNullOrEmpty
+
+            $fileRes = Get-CachedCandles -DbPath $TestDbPath -Source 'FILE' -Ticker 'BRENT' -Interval 'D1' -AllowStale
+            $fileRes | Should Not BeNullOrEmpty
+            $fileRes.candles.Count | Should Be 1
         }
     }
 
