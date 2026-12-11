@@ -45,8 +45,29 @@ $script:Providers = @(
         }
         GetCandles = {
             param($DbPath, $Source, $Ticker, $Interval, $FromTs, $TillTs, $Mode)
-            $res = Get-CachedCandles -DbPath $DbPath -Source 'FILE' -Ticker $Ticker.ToUpperInvariant() `
-                -Interval $Interval.ToUpperInvariant() -FromTs $FromTs -TillTs $TillTs -AllowStale
+            $tkrNorm = $Ticker.ToUpperInvariant()
+            $ivNorm  = $Interval.ToUpperInvariant()
+
+            # Для локального файла отдаём весь ряд целиком (без обрезки по FromTs)
+            $res = Get-CachedCandles -DbPath $DbPath -Source 'FILE' -Ticker $tkrNorm -Interval $ivNorm -AllowStale
+            if (-not $res -or $res.candles.Count -eq 0) {
+                # Если в файле данные другого таймфрейма (например, D1 при выбранном M1), находим его автоматически
+                $db = Open-SqliteDatabase -Path $DbPath -BusyTimeoutMs 5000 -EnableWal
+                try {
+                    $avail = @(Invoke-SqliteQuery -Connection $db -Query @"
+SELECT interval FROM candles WHERE source = 'FILE' AND ticker = ? LIMIT 1;
+"@ -Parameters @($tkrNorm))
+                }
+                finally {
+                    Close-SqliteDatabase -Connection $db
+                }
+
+                if ($avail.Count -gt 0) {
+                    $res = Get-CachedCandles -DbPath $DbPath -Source 'FILE' -Ticker $tkrNorm `
+                        -Interval ([string]$avail[0].interval) -AllowStale
+                }
+            }
+
             if ($res) {
                 return [PSCustomObject]@{ candles = $res.candles; fromCache = $true; stale = $false }
             }
