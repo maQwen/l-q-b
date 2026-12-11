@@ -40,9 +40,7 @@
     this.watchlist = new WatchlistManager(this.repo, {
       onSelect: (source, ticker) => {
         this.activeSource = source;
-        if (source !== "file" && source !== "formula") {
-          this.ui.source.value = source;
-        }
+        this.ui.source.value = source;
         this.ui.ticker.value = ticker;
         this.loadMarketData();
         this._restartAutoRefreshIfEnabled();
@@ -73,7 +71,12 @@
     this.ui.source.innerHTML = "";
     this.ui.modalSource.innerHTML = "";
 
-    for (const src of sources) {
+    const virtualSources = [
+      { key: "formula", title: "Расчётная формула (ƒx)" },
+      { key: "file", title: "Локальный файл (FILE)" },
+    ];
+
+    for (const src of [...sources, ...virtualSources]) {
       const opt1 = document.createElement("option");
       opt1.value = src.key;
       opt1.textContent = src.title;
@@ -85,12 +88,8 @@
       this.ui.modalSource.appendChild(opt2);
     }
 
-    const formulaOpt = document.createElement("option");
-    formulaOpt.value = "formula";
-    formulaOpt.textContent = "Расчётная формула (ƒx)";
-    this.ui.modalSource.appendChild(formulaOpt);
-
-    if (sources.some((s) => s.key === prevTop)) {
+    const allKeys = [...sources, ...virtualSources].map((s) => s.key);
+    if (allKeys.includes(prevTop)) {
       this.ui.source.value = prevTop;
     } else if (sources.length > 0) {
       this.ui.source.value = sources[0].key;
@@ -129,8 +128,14 @@
     });
 
     this.ui.ticker.addEventListener("input", () => {
-      if (this.activeSource === "file" || this.activeSource === "formula") {
-        this.activeSource = this.ui.source.value;
+      const val = this.ui.ticker.value;
+      if (this.repo.isFormula(val)) {
+        this.activeSource = "formula";
+        this.ui.source.value = "formula";
+      } else if (this.activeSource === "formula") {
+        const fallback = this.repo.availableSources[0]?.key || "moex_shares";
+        this.activeSource = fallback;
+        this.ui.source.value = fallback;
       }
     });
 
@@ -287,9 +292,7 @@
 
     const providerKey = this.repo.resolveProviderKey(sourceKey, ticker);
     this.activeSource = providerKey;
-    if (providerKey !== "file" && providerKey !== "formula") {
-      this.ui.source.value = providerKey;
-    }
+    this.ui.source.value = providerKey;
 
     if (providerKey === "formula" && this.ui.chartType.value === "candles") {
       this.ui.chartType.value = "line";
@@ -462,6 +465,7 @@
       }
 
       this.activeSource = "file";
+      this.ui.source.value = "file";
       this.ui.ticker.value = ticker;
       this.ui.interval.value = interval;
 
