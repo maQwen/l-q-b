@@ -27,7 +27,7 @@
 
 ```text
 local-quote-board/
-├── server.ps1                   # Точка входа HTTP-сервера (настройка \$Port в первой строке)
+├── server.ps1                   # Точка входа HTTP-сервера (настройка $Port в первой строке)
 ├── CONTEXT.md                   # Актуальный контекст и план развития проекта
 ├── docs/
 │   ├── BACKEND_ARCHITECTURE.md  # Архитектура серверной части и спецификация REST API
