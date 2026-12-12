@@ -53,7 +53,7 @@ local-quote-board/
 ## Требования и запуск
 
 1. **ОС и среда:** Windows с **PowerShell 5.1** (или PowerShell 7+).
-2. **Модуль SQLite:** поместите модуль [PowerShellSqliteNative](https://github.com) (вместе с `sqlite3.dll` соответствующей разрядности) в каталог `modules\SqliteNative\` либо в один из системных путей `$env:PSModulePath`.
+2. **Модуль SQLite:** поместите модуль [PowerShellSqliteNative](https://github.com/mazurin/PowerShellSqliteNative/) (вместе с `sqlite3.dll` соответствующей разрядности) в каталог `modules\SqliteNative\` либо в один из системных путей `$env:PSModulePath`.
 3. **Запуск сервера:**
    ```powershell
    .\server.ps1
