@@ -13,6 +13,7 @@ if (Test-Path $SqliteModulePath) {
 . (Join-Path $ProjectRoot 'server\CacheStore.ps1')
 . (Join-Path $ProjectRoot 'server\providers\MoexProvider.ps1')
 . (Join-Path $ProjectRoot 'server\Router.ps1')
+. (Join-Path $ProjectRoot 'server\WatchlistStore.ps1')
 
 function New-MockHttpContext {
     param(
@@ -66,6 +67,8 @@ Describe 'Router (Маршрутизация REST API и безопасная р
     $TestRoot   = Join-Path ([System.IO.Path]::GetTempPath()) ("moex_router_test_{0}" -f [guid]::NewGuid().ToString('N'))
     $TestPublic = Join-Path $TestRoot 'public'
     $TestDbPath = Join-Path $TestRoot 'cache.db'
+
+    Initialize-WatchlistDatabase -DbPath $TestDbPath
 
     New-Item -ItemType Directory -Path $TestPublic -Force | Out-Null
     [System.IO.File]::WriteAllText((Join-Path $TestPublic 'index.html'), '<html><body>Тест MOEX</body></html>', [System.Text.Encoding]::UTF8)
@@ -182,6 +185,32 @@ Describe 'Router (Маршрутизация REST API и безопасная р
             $getJson = (Read-MockResponseText $ctxGet) | ConvertFrom-Json
             $getJson.candles.Count | Should Be 2
             $getJson.candles[1].close | Should Be 73.9
+        }
+
+        It 'GET /api/watchlists возвращает стартовые списки из SQLite' {
+            $ctx = New-MockHttpContext -Method 'GET' -RawUrl 'http://localhost:8080/api/watchlists'
+            Invoke-HttpRequest -Context $ctx -DbPath $TestDbPath -PublicDir $TestPublic
+
+            $ctx.Response.StatusCode | Should Be 200
+            $json = (Read-MockResponseText $ctx) | ConvertFrom-Json
+            $json.activeId | Should Be 'list_main'
+            $json.lists.Count | Should Be 2
+        }
+
+        It 'PUT /api/watchlists сохраняет обновлённые списки в SQLite' {
+            $wlPayload = '{"activeId":"list_new","lists":[{"id":"list_new","name":"Тестовый список","items":[{"source":"moex_shares","ticker":"GAZP","name":"Газпром"}]}]}'
+
+            $ctxPut = New-MockHttpContext -Method 'PUT' -RawUrl 'http://localhost:8080/api/watchlists' -Body $wlPayload
+            Invoke-HttpRequest -Context $ctxPut -DbPath $TestDbPath -PublicDir $TestPublic
+
+            $ctxPut.Response.StatusCode | Should Be 200
+            $rawResp = Read-MockResponseText $ctxPut
+            $rawResp | Should Match '"ticker"\s*:\s*"GAZP"'
+
+            $json = (Read-MockResponseText $ctxPut) | ConvertFrom-Json
+            $json.activeId | Should Be 'list_new'
+            @($json.lists)[0].name | Should Be 'Тестовый список'
+            @(@($json.lists)[0].items)[0].ticker | Should Be 'GAZP'
         }
     }
 

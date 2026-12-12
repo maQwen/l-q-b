@@ -20,7 +20,9 @@ $ResolvedModule = if (Test-Path $SqliteModulePath) { $SqliteModulePath } else { 
 Import-Module $ResolvedModule -Force
 
 . (Join-Path $ServerDir 'CacheStore.ps1')
+. (Join-Path $ServerDir 'WatchlistStore.ps1')
 Initialize-CacheDatabase -DbPath $DbPath
+Initialize-WatchlistDatabase -DbPath $DbPath
 
 $SharedQuoteCache = [hashtable]::Synchronized(@{})
 
@@ -41,6 +43,7 @@ $WorkerScript = {
         if (-not (Get-Command -Name 'Invoke-HttpRequest' -ErrorAction SilentlyContinue)) {
             $script:MoexQuoteMemCache = $SharedCache
             . (Join-Path $ServerDir 'CacheStore.ps1')
+            . (Join-Path $ServerDir 'WatchlistStore.ps1')
             . (Join-Path $ServerDir 'providers\MoexProvider.ps1')
             . (Join-Path $ServerDir 'Router.ps1')
         }
