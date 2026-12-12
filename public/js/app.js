@@ -35,11 +35,8 @@
       fileExistingInfo: document.getElementById("fileExistingInfo"),
     };
 
-    this.activeSource = "moex_shares";
-
     this.watchlist = new WatchlistManager(this.repo, {
       onSelect: (source, ticker) => {
-        this.activeSource = source;
         this.ui.source.value = source;
         this.ui.ticker.value = ticker;
         this.loadMarketData();
@@ -57,7 +54,7 @@
   }
 
   async init() {
-    await this.repo.initProviders();
+    await Promise.all([this.repo.initProviders(), this.watchlist.init()]);
     this._populateSourceSelects();
     this.watchlist.render();
     this.watchlist.refreshQuotes();
@@ -94,11 +91,10 @@
     } else if (sources.length > 0) {
       this.ui.source.value = sources[0].key;
     }
-    this.activeSource = this.ui.source.value || "moex_shares";
   }
 
   get currentSource() {
-    return this.activeSource || this.ui.source.value || "moex_shares";
+    return this.ui.source.value || "moex_shares";
   }
 
   get currentTicker() {
@@ -123,19 +119,13 @@
       this._restartAutoRefreshIfEnabled();
     });
 
-    this.ui.source.addEventListener("change", () => {
-      this.activeSource = this.ui.source.value;
-    });
-
     this.ui.ticker.addEventListener("input", () => {
       const val = this.ui.ticker.value;
       if (this.repo.isFormula(val)) {
-        this.activeSource = "formula";
         this.ui.source.value = "formula";
-      } else if (this.activeSource === "formula") {
-        const fallback = this.repo.availableSources[0]?.key || "moex_shares";
-        this.activeSource = fallback;
-        this.ui.source.value = fallback;
+      } else if (this.ui.source.value === "formula") {
+        this.ui.source.value =
+          this.repo.availableSources[0]?.key || "moex_shares";
       }
     });
 
@@ -153,7 +143,7 @@
     this.ui.clearCacheBtn.addEventListener("click", async () => {
       try {
         await this.repo.clearCache();
-        this.setStatus("Серверный кэш SQLite полностью очищен.");
+        this.setStatus("Кэш биржевых котировок очищен (файлы сохранены).");
       } catch (err) {
         this.setStatus(`Ошибка очистки кэша: ${err.message}`);
       }
@@ -277,7 +267,6 @@
       }
       await this.watchlist.refreshQuotes();
     } catch (_) {
-      // Тихо пропускаем разовые сетевые сбои при фоновом опросе
     } finally {
       this.isAutoRefreshing = false;
     }
@@ -291,8 +280,8 @@
     this.abortController = new AbortController();
 
     const providerKey = this.repo.resolveProviderKey(sourceKey, ticker);
-    this.activeSource = providerKey;
     this.ui.source.value = providerKey;
+    this.watchlist.render();
 
     if (providerKey === "formula" && this.ui.chartType.value === "candles") {
       this.ui.chartType.value = "line";
@@ -461,10 +450,9 @@
       const res = await this.repo.importFileCandles(ticker, interval, candles);
 
       if (addToWatch) {
-        this.watchlist.addItem("file", ticker, customName);
+        await this.watchlist.addItem("file", ticker, customName);
       }
 
-      this.activeSource = "file";
       this.ui.source.value = "file";
       this.ui.ticker.value = ticker;
       this.ui.interval.value = interval;
