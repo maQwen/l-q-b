@@ -4,16 +4,19 @@
     this.providersMap = providersMap;
     this.repo = repository;
 
-    this.prefixAliases = {
+    // Обратная совместимость для исторических префиксов
+    this.staticAliases = {
       MOEX: "moex_shares",
-      TQBR: "moex_shares",
       SHARES: "moex_shares",
       IDX: "moex_index",
       INDEX: "moex_index",
-      SNDX: "moex_index",
       FILE: "file",
       CSV: "file",
     };
+  }
+
+  static isFormula(tickerStr) {
+    return typeof tickerStr === "string" && /[+\-*/()]/.test(tickerStr);
   }
 
   extractTokens(formula) {
@@ -25,19 +28,60 @@
     return this.extractTokens(formula);
   }
 
+  _resolvePrefix(prefix) {
+    const up = prefix.toUpperCase();
+    const low = prefix.toLowerCase();
+
+    // 1. Поиск среди динамически загруженных источников бэкенда (по id, badge или key)
+    const sources = (this.repo && this.repo.availableSources) || [];
+    const matched = sources.find(
+      (s) =>
+        String(s.id || "").toUpperCase() === up ||
+        String(s.badge || "").toUpperCase() === up ||
+        String(s.key || "").toLowerCase() === low,
+    );
+    if (matched) return matched.key;
+
+    // 2. Статические алиасы обратной совместимости (MOEX, IDX, FILE, CSV)
+    if (this.staticAliases[up]) {
+      return this.staticAliases[up];
+    }
+
+    // 3. Прямое совпадение с ключом зарегистрированного провайдера
+    if (this.providersMap && this.providersMap[low]) {
+      return low;
+    }
+
+    return low;
+  }
+
+  _getDefaultCandidateKeys() {
+    const sources = (this.repo && this.repo.availableSources) || [];
+    const keys = sources.map((s) => s.key);
+    if (keys.length === 0) {
+      keys.push("moex_shares", "moex_index");
+    }
+    if (!keys.includes("file")) {
+      keys.push("file");
+    }
+    return keys;
+  }
+
   parseToken(rawToken) {
     const upper = rawToken.toUpperCase();
 
     if (upper.includes(":")) {
-      const [prefix, symbol] = upper.split(":");
-      const mappedKey = this.prefixAliases[prefix] || prefix.toLowerCase();
+      const colonIdx = upper.indexOf(":");
+      const prefix = upper.slice(0, colonIdx);
+      const symbol = upper.slice(colonIdx + 1);
+      const mappedKey = this._resolvePrefix(prefix);
       return { rawToken: upper, symbol, candidateKeys: [mappedKey] };
     }
 
     return {
       rawToken: upper,
       symbol: upper,
-      candidateKeys: ["moex_shares", "moex_index"],
+      candidateKeys: this._getDefaultCandidateKeys(),
     };
   }
 
@@ -63,7 +107,7 @@
     try {
       const res = Function(`"use strict"; return (${expr});`)();
       return typeof res === "number" && isFinite(res) ? res : null;
-    } catch (e) {
+    } catch (_) {
       return null;
     }
   }

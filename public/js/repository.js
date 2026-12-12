@@ -112,7 +112,7 @@
   }
 
   isFormula(tickerStr) {
-    return /[+\-*/()]/.test(tickerStr);
+    return FormulaDataProvider.isFormula(tickerStr);
   }
 
   resolveProviderKey(requestedKey, ticker) {
