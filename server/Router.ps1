@@ -106,6 +106,38 @@ function Find-ProviderBySource {
     return $null
 }
 
+function ConvertTo-PlainData {
+    param($InputObject)
+
+    if ($null -eq $InputObject) { return $null }
+
+    if ($InputObject -is [System.Collections.IDictionary]) {
+        $dict = @{}
+        foreach ($key in $InputObject.Keys) {
+            $dict[[string]$key] = ConvertTo-PlainData -InputObject $InputObject[$key]
+        }
+        return $dict
+    }
+
+    if ($InputObject -is [PSCustomObject]) {
+        $dict = @{}
+        foreach ($prop in $InputObject.PSObject.Properties) {
+            $dict[$prop.Name] = ConvertTo-PlainData -InputObject $prop.Value
+        }
+        return $dict
+    }
+
+    if (($InputObject -is [System.Collections.IEnumerable]) -and -not ($InputObject -is [string])) {
+        $arrList = [System.Collections.ArrayList]::new()
+        foreach ($item in $InputObject) {
+            [void]$arrList.Add((ConvertTo-PlainData -InputObject $item))
+        }
+        return , $arrList
+    }
+
+    return $InputObject
+}
+
 function Send-HttpJson {
     param(
         [Parameter(Mandatory = $true)]$Response,
@@ -113,7 +145,8 @@ function Send-HttpJson {
         [int]$StatusCode = 200
     )
 
-    $json = $Data | ConvertTo-Json -Depth 6 -Compress
+    $plain = ConvertTo-PlainData -InputObject $Data
+    $json = ConvertTo-Json -InputObject $plain -Depth 10 -Compress
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
 
     $Response.StatusCode = $StatusCode
@@ -283,6 +316,50 @@ function Invoke-ApiRequest {
         if ($path -eq '/api/cache/clear' -and $method -eq 'POST') {
             Clear-CacheDatabase -DbPath $DbPath
             Send-HttpJson -Response $Response -Data @{ ok = $true }
+            return
+        }
+
+        # 5. Получение списков избранного (Watchlist) из SQLite
+        if ($path -eq '/api/watchlists' -and $method -eq 'GET') {
+            $state = Get-WatchlistState -DbPath $DbPath
+            Send-HttpJson -Response $Response -Data $state
+            return
+        }
+
+        # 6. Сохранение состояния списков избранного (Watchlist) в SQLite
+        if ($path -eq '/api/watchlists' -and ($method -eq 'PUT' -or $method -eq 'POST')) {
+            $reader = [System.IO.StreamReader]::new($Request.InputStream, [System.Text.Encoding]::UTF8)
+            $bodyText = $reader.ReadToEnd()
+            $reader.Close()
+
+            $payload = $bodyText | ConvertFrom-Json
+            if (-not $payload -or -not $payload.lists) {
+                Send-HttpError -Response $Response -Message 'Список Watchlist не может быть пустым' -StatusCode 400
+                return
+            }
+
+            $cleanLists = [System.Collections.ArrayList]::new()
+            foreach ($rawList in $payload.lists) {
+                $cleanItems = [System.Collections.ArrayList]::new()
+                if ($null -ne $rawList.items) {
+                    foreach ($it in $rawList.items) {
+                        [void]$cleanItems.Add(@{
+                            source = [string]$it.source
+                            ticker = [string]$it.ticker
+                            name   = if ($null -ne $it.name) { [string]$it.name } else { '' }
+                        })
+                    }
+                }
+                [void]$cleanLists.Add(@{
+                    id    = [string]$rawList.id
+                    name  = [string]$rawList.name
+                    items = $cleanItems
+                })
+            }
+
+            $activeId = if ($payload.activeId) { [string]$payload.activeId } else { [string]$cleanLists[0].id }
+            $saved = Save-WatchlistState -DbPath $DbPath -ActiveId $activeId -Lists $cleanLists.ToArray()
+            Send-HttpJson -Response $Response -Data $saved
             return
         }
 
