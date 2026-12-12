@@ -26,7 +26,7 @@ public/
     │   ├── file-provider.js     # FileDataProvider: парсер локальных .csv, .txt, .json
     │   └── formula-provider.js  # FormulaDataProvider: парсер и вычислитель выражений (ƒx)
     ├── repository.js            # MarketRepository: единый фасад данных, ресемплинг, импорт файлов
-    ├── watchlist.js             # WatchlistManager: списки избранного (localStorage v2), котировки
+    ├── watchlist.js             # WatchlistManager: списки избранного, котировки
     ├── chart-view.js            # ChartView: обёртка над Lightweight Charts, легенда, локальное время
     └── app.js                   # ChartApp: главный контроллер UI, автообновление, модалки
 ```
@@ -69,5 +69,5 @@ public/
 - Обеспечивает точечное обновление последнего бара (`updateBar`) без сброса масштаба и отслеживает скролл к левому краю (`logicalRange.from < 25`) для вызова `onNeedMoreHistory()`.
 
 ### `WatchlistManager` (`js/watchlist.js`) и `ChartApp` (`js/app.js`)
-- **`WatchlistManager`:** управляет несколькими списками избранного (хранение в `localStorage` под ключом `moex_chart_watchlists_v2`, экспорт/импорт в JSON с режимом слияния), группирует инструменты по провайдерам для пакетного опроса котировок и вычисляет текущие значения формул локально.
+- **`WatchlistManager`:** загружает и сохраняет списки избранного в SQLite через `/api/watchlists`, поддерживает экспорт/импорт JSON, группирует инструменты по провайдерам и вычисляет значения формул.
 - **`ChartApp`:** координирует UI, переводит графики формул в линейный режим, защищает автообновление от наложения запросов (`isAutoRefreshing`) и замедляет фоновый опрос до **300 секунд** при переключении вкладки (`visibilitychange`).
