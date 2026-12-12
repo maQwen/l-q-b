@@ -5,12 +5,14 @@
     this.onStatus = callbacks.onStatus;
     this.getCurrentSelection = callbacks.getCurrentSelection;
 
-    this.legacyKey = "moex_chart_watchlist_v1";
-    this.storageKey = "moex_chart_watchlists_v2";
     this.quotesMap = {};
     this.listModalMode = "create";
+    this.isSaving = false;
 
-    this.state = this._loadState();
+    this.state = {
+      activeId: "list_main",
+      lists: [],
+    };
 
     this.ui = {
       listSelect: document.getElementById("watchlistSelect"),
@@ -42,10 +44,10 @@
     };
 
     this._bindEvents();
-    this.render();
   }
 
   get activeList() {
+    if (!this.state.lists || this.state.lists.length === 0) return null;
     return (
       this.state.lists.find((l) => l.id === this.state.activeId) ||
       this.state.lists[0]
@@ -56,11 +58,70 @@
     return this.activeList ? this.activeList.items : [];
   }
 
+  async init() {
+    try {
+      const response = await fetch("/api/watchlists");
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const data = await response.json();
+      if (data && Array.isArray(data.lists) && data.lists.length > 0) {
+        this.state = {
+          activeId: data.activeId || data.lists[0].id,
+          lists: data.lists.map((l) => ({
+            id: l.id,
+            name: l.name,
+            items: Array.isArray(l.items) ? l.items : [],
+          })),
+        };
+      }
+    } catch (err) {
+      this.onStatus(`Ошибка загрузки Watchlist: ${err.message}`);
+    }
+    this.render();
+  }
+
+  async _saveState() {
+    if (!this.state.lists || this.state.lists.length === 0) return;
+
+    this.isSaving = true;
+    try {
+      const response = await fetch("/api/watchlists", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(this.state),
+      });
+      if (!response.ok) {
+        let errText = `HTTP ${response.status}`;
+        try {
+          const errJson = await response.json();
+          if (errJson && errJson.error) errText = errJson.error;
+        } catch (_) {}
+        throw new Error(errText);
+      }
+      const saved = await response.json();
+      if (saved && Array.isArray(saved.lists) && saved.lists.length > 0) {
+        this.state = {
+          activeId: saved.activeId || saved.lists[0].id,
+          lists: saved.lists.map((l) => ({
+            id: l.id,
+            name: l.name,
+            items: Array.isArray(l.items) ? l.items : [],
+          })),
+        };
+      }
+    } catch (err) {
+      this.onStatus(`Ошибка сохранения Watchlist: ${err.message}`);
+    } finally {
+      this.isSaving = false;
+    }
+  }
+
   _bindEvents() {
-    this.ui.listSelect.addEventListener("change", (e) => {
+    this.ui.listSelect.addEventListener("change", async (e) => {
       this.state.activeId = e.target.value;
-      this._saveState();
       this.render();
+      await this._saveState();
       this.refreshQuotes();
     });
 
@@ -123,75 +184,11 @@
     });
   }
 
-  _loadState() {
-    try {
-      const savedV2 = localStorage.getItem(this.storageKey);
-      if (savedV2) {
-        const parsed = JSON.parse(savedV2);
-        if (parsed && Array.isArray(parsed.lists) && parsed.lists.length > 0) {
-          return parsed;
-        }
-      }
-
-      const savedV1 = localStorage.getItem(this.legacyKey);
-      if (savedV1) {
-        const oldItems = JSON.parse(savedV1);
-        if (Array.isArray(oldItems) && oldItems.length > 0) {
-          const migrated = {
-            activeId: "list_default",
-            lists: [{ id: "list_default", name: "Основной", items: oldItems }],
-          };
-          localStorage.setItem(this.storageKey, JSON.stringify(migrated));
-          return migrated;
-        }
-      }
-    } catch (_) {}
-
-    return {
-      activeId: "list_main",
-      lists: [
-        {
-          id: "list_main",
-          name: "Основной",
-          items: [
-            { source: "moex_shares", ticker: "SBER", name: "" },
-            { source: "moex_shares", ticker: "GAZP", name: "" },
-            { source: "moex_shares", ticker: "LKOH", name: "" },
-            { source: "moex_shares", ticker: "YDEX", name: "" },
-            { source: "moex_index", ticker: "IMOEX", name: "Индекс МосБиржи" },
-          ],
-        },
-        {
-          id: "list_formulas",
-          name: "Формулы и спреды",
-          items: [
-            {
-              source: "formula",
-              ticker: "TATNP/TATN",
-              name: "Татнефть Преф/Обычка",
-            },
-            {
-              source: "formula",
-              ticker: "SBERP/SBER",
-              name: "Сбер Преф/Обычка",
-            },
-          ],
-        },
-      ],
-    };
-  }
-
-  _saveState() {
-    try {
-      localStorage.setItem(this.storageKey, JSON.stringify(this.state));
-    } catch (_) {}
-  }
-
   openListModal(mode) {
     this.listModalMode = mode;
     if (mode === "rename") {
       this.ui.listModalTitle.textContent = "Переименовать список";
-      this.ui.listNameInput.value = this.activeList.name;
+      this.ui.listNameInput.value = this.activeList ? this.activeList.name : "";
     } else {
       this.ui.listModalTitle.textContent = "Новый список Watchlist";
       this.ui.listNameInput.value = "";
@@ -206,14 +203,14 @@
     this.ui.listModal.style.display = "none";
   }
 
-  saveListModal() {
+  async saveListModal() {
     const name = this.ui.listNameInput.value.trim();
     if (!name) {
       this.ui.listNameInput.focus();
       return;
     }
 
-    if (this.listModalMode === "rename") {
+    if (this.listModalMode === "rename" && this.activeList) {
       this.activeList.name = name;
       this.onStatus(`Список переименован в «${name}».`);
     } else {
@@ -223,12 +220,12 @@
       this.onStatus(`Создан новый список «${name}».`);
     }
 
-    this._saveState();
     this.render();
     this.closeListModal();
+    await this._saveState();
   }
 
-  deleteActiveList() {
+  async deleteActiveList() {
     if (this.state.lists.length <= 1) {
       this.onStatus("Нельзя удалить единственный список Watchlist.");
       return;
@@ -240,10 +237,10 @@
     );
     this.state.activeId = this.state.lists[0].id;
 
-    this._saveState();
     this.render();
-    this.refreshQuotes();
     this.onStatus(`Список «${deletedName}» удалён.`);
+    await this._saveState();
+    this.refreshQuotes();
   }
 
   openModal() {
@@ -272,7 +269,8 @@
     this.ui.modal.style.display = "none";
   }
 
-  addItem(source, ticker, customName = "") {
+  async addItem(source, ticker, customName = "") {
+    if (!this.activeList) return;
     const normTicker = ticker.trim().toUpperCase();
     const normSource = this.repo.resolveProviderKey(source, normTicker);
     const list = this.activeList;
@@ -290,8 +288,8 @@
       });
     }
 
-    this._saveState();
     this.render();
+    await this._saveState();
     this.refreshQuotes();
   }
 
@@ -306,9 +304,9 @@
     return "";
   }
 
-  saveFromModal() {
+  async saveFromModal() {
     const ticker = this.ui.modalTicker.value.trim().toUpperCase();
-    if (!ticker) {
+    if (!ticker || !this.activeList) {
       this.ui.modalTicker.focus();
       return;
     }
@@ -335,19 +333,20 @@
       );
     }
 
-    this._saveState();
     this.render();
-    this.refreshQuotes();
     this.closeModal();
+    await this._saveState();
+    this.refreshQuotes();
   }
 
-  remove(source, ticker) {
+  async remove(source, ticker) {
+    if (!this.activeList) return;
     const list = this.activeList;
     list.items = list.items.filter(
       (item) => !(item.source === source && item.ticker === ticker),
     );
-    this._saveState();
     this.render();
+    await this._saveState();
   }
 
   async refreshQuotes() {
@@ -670,8 +669,8 @@
         );
       }
 
-      this._saveState();
       this.render();
+      await this._saveState();
       this.refreshQuotes();
     } catch (err) {
       this.onStatus(`Ошибка импорта: ${err.message}`);
