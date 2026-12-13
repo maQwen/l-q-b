@@ -571,4 +571,5 @@ input[type="file"] {
 
 .watch-row:hover .watch-del {
   opacity: 1;
+  cursor: pointer;
 }
