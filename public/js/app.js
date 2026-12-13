@@ -10,12 +10,13 @@
     this.currentCandles = [];
     this.currentCacheKey = null;
     this.pendingFileCandles = [];
+    this.selectedInterval = "1";
 
     this.ui = {
       source: document.getElementById("sourceSelect"),
       modalSource: document.getElementById("modalSourceSelect"),
       ticker: document.getElementById("tickerInput"),
-      interval: document.getElementById("intervalSelect"),
+      intervalGroup: document.getElementById("intervalGroup"),
       chartType: document.getElementById("chartTypeSelect"),
       loadBtn: document.getElementById("loadBtn"),
       stopBtn: document.getElementById("stopBtn"),
@@ -102,7 +103,7 @@
   }
 
   get currentInterval() {
-    return this.ui.interval.value;
+    return this.selectedInterval || "1";
   }
 
   get currentParams() {
@@ -111,6 +112,17 @@
       ticker: this.currentTicker,
       interval: this.currentInterval,
     };
+  }
+
+  _setIntervalUI(intervalVal) {
+    this.selectedInterval = String(intervalVal);
+    if (!this.ui.intervalGroup) return;
+    this.ui.intervalGroup.querySelectorAll(".tf-btn").forEach((btn) => {
+      btn.classList.toggle(
+        "active",
+        btn.dataset.interval === this.selectedInterval,
+      );
+    });
   }
 
   _bindEvents() {
@@ -153,10 +165,18 @@
       this.chartView.setChartType(e.target.value);
     });
 
-    this.ui.interval.addEventListener("change", () => {
-      this.loadMarketData();
-      this._restartAutoRefreshIfEnabled();
-    });
+    if (this.ui.intervalGroup) {
+      this.ui.intervalGroup.addEventListener("click", (e) => {
+        const btn = e.target.closest(".tf-btn");
+        if (!btn) return;
+        const nextInterval = btn.dataset.interval;
+        if (nextInterval === this.selectedInterval) return;
+
+        this._setIntervalUI(nextInterval);
+        this.loadMarketData();
+        this._restartAutoRefreshIfEnabled();
+      });
+    }
 
     this.ui.fileInput.addEventListener("change", (e) => {
       this.ui.autoRefreshCheck.checked = false;
@@ -302,9 +322,9 @@
       this.currentCandles = finalData;
 
       const customName = this.watchlist.getItemName(providerKey, ticker);
-      const intervalLabel =
-        this.ui.interval.options[this.ui.interval.selectedIndex]?.text ||
-        interval;
+      const activeTfBtn =
+        this.ui.intervalGroup?.querySelector(".tf-btn.active");
+      const intervalLabel = activeTfBtn?.dataset.label || interval;
       this.chartView.setTitle(ticker, customName, intervalLabel);
       this.chartView.setData(finalData);
 
@@ -386,7 +406,7 @@
       this.ui.fileTickerInput.value = baseName || "CUSTOM_FILE";
       this.ui.fileNameInput.value = baseName || file.name;
       this.ui.fileIntervalSelect.value =
-        typeof candles.at(0).time === "string" ? "24" : this.ui.interval.value;
+        typeof candles.at(0).time === "string" ? "24" : this.currentInterval;
 
       await this._updateFileExistingHint();
 
@@ -455,7 +475,7 @@
 
       this.ui.source.value = "file";
       this.ui.ticker.value = ticker;
-      this.ui.interval.value = interval;
+      this._setIntervalUI(interval);
 
       this.closeFileSaveModal();
       await this.loadMarketData();
