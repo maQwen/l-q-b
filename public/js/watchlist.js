@@ -8,6 +8,8 @@
     this.quotesMap = {};
     this.listModalMode = "create";
     this.isSaving = false;
+    this.dragSourceIdx = null;
+    this.editingKey = null;
 
     this.state = {
       activeId: "list_main",
@@ -17,6 +19,7 @@
     this.ui = {
       listSelect: document.getElementById("watchlistSelect"),
       newListBtn: document.getElementById("newListBtn"),
+      addDividerBtn: document.getElementById("addDividerBtn"),
       renameListBtn: document.getElementById("renameListBtn"),
       deleteListBtn: document.getElementById("deleteListBtn"),
       refreshBtn: document.getElementById("refreshWatchBtn"),
@@ -120,6 +123,7 @@
   _bindEvents() {
     this.ui.listSelect.addEventListener("change", async (e) => {
       this.state.activeId = e.target.value;
+      this.editingKey = null;
       this.render();
       await this._saveState();
       this.refreshQuotes();
@@ -128,6 +132,9 @@
     this.ui.newListBtn.addEventListener("click", () =>
       this.openListModal("create"),
     );
+    if (this.ui.addDividerBtn) {
+      this.ui.addDividerBtn.addEventListener("click", () => this.addDivider());
+    }
     this.ui.renameListBtn.addEventListener("click", () =>
       this.openListModal("rename"),
     );
@@ -182,6 +189,78 @@
       this.importWatchlists(e.target.files[0]);
       e.target.value = "";
     });
+  }
+
+  async addDivider() {
+    if (!this.activeList) return;
+    const divId =
+      "DIV_" +
+      Date.now() +
+      "_" +
+      Math.random().toString(36).slice(2, 5).toUpperCase();
+    const newItem = { source: "divider", ticker: divId, name: "" };
+
+    // Вставляем разделитель сразу после текущего выделенного инструмента (или в конец списка)
+    const current = this.getCurrentSelection();
+    const curTicker = current.ticker.trim().toUpperCase();
+    const curSource = this.repo.resolveProviderKey(current.source, curTicker);
+    const activeIdx = this.items.findIndex(
+      (it) => it.source === curSource && it.ticker === curTicker,
+    );
+
+    if (activeIdx !== -1) {
+      this.activeList.items.splice(activeIdx + 1, 0, newItem);
+    } else {
+      this.activeList.items.push(newItem);
+    }
+
+    this.editingKey = `${newItem.source}:${newItem.ticker}`;
+    this.render();
+    this.onStatus("Разделитель добавлен (двойной клик — изменить название).");
+    await this._saveState();
+  }
+
+  async moveItem(fromIdx, toIdx) {
+    if (!this.activeList) return;
+    const list = this.activeList.items;
+    if (
+      fromIdx === null ||
+      toIdx === null ||
+      fromIdx === toIdx ||
+      fromIdx < 0 ||
+      toIdx < 0 ||
+      fromIdx >= list.length ||
+      toIdx >= list.length
+    ) {
+      return;
+    }
+
+    const [moved] = list.splice(fromIdx, 1);
+    list.splice(toIdx, 0, moved);
+    this.render();
+    await this._saveState();
+  }
+
+  startInlineEdit(item) {
+    this.editingKey = `${item.source}:${item.ticker}`;
+    this.render();
+  }
+
+  async commitInlineEdit(item, newValue) {
+    this.editingKey = null;
+    const trimmed = newValue.trim();
+    if (item.name !== trimmed) {
+      item.name = trimmed;
+      this.render();
+      await this._saveState();
+    } else {
+      this.render();
+    }
+  }
+
+  cancelInlineEdit() {
+    this.editingKey = null;
+    this.render();
   }
 
   openListModal(mode) {
@@ -362,6 +441,8 @@
     };
 
     for (const item of this.items) {
+      if (item.source === "divider") continue;
+
       if (item.source === "formula" || this.repo.isFormula(item.ticker)) {
         formulas.push(item);
         const tokens = formulaProvider.extractTokens(item.ticker);
@@ -436,13 +517,105 @@
     return vol.toLocaleString("ru-RU");
   }
 
+  _attachDragHandlers(row, idx, isEditing) {
+    if (isEditing) {
+      row.draggable = false;
+      return;
+    }
+
+    row.draggable = true;
+
+    row.addEventListener("dragstart", (e) => {
+      this.dragSourceIdx = idx;
+      row.classList.add("dragging");
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", String(idx));
+      }
+    });
+
+    row.addEventListener("dragover", (e) => {
+      if (this.dragSourceIdx === null || this.dragSourceIdx === idx) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+
+      const rect = row.getBoundingClientRect();
+      const isTop = e.clientY - rect.top < rect.height / 2;
+      row.classList.toggle("drag-over-top", isTop);
+      row.classList.toggle("drag-over-bottom", !isTop);
+    });
+
+    row.addEventListener("dragleave", () => {
+      row.classList.remove("drag-over-top", "drag-over-bottom");
+    });
+
+    row.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      const isTop = row.classList.contains("drag-over-top");
+      row.classList.remove("drag-over-top", "drag-over-bottom");
+
+      const fromIdx = this.dragSourceIdx;
+      this.dragSourceIdx = null;
+      if (fromIdx === null || fromIdx === idx) return;
+
+      let targetIdx = isTop ? idx : idx + 1;
+      if (fromIdx < targetIdx) targetIdx -= 1;
+      await this.moveItem(fromIdx, targetIdx);
+    });
+
+    row.addEventListener("dragend", () => {
+      this.dragSourceIdx = null;
+      row.classList.remove("dragging", "drag-over-top", "drag-over-bottom");
+      this.ui.body
+        .querySelectorAll(".drag-over-top, .drag-over-bottom")
+        .forEach((el) =>
+          el.classList.remove("drag-over-top", "drag-over-bottom"),
+        );
+    });
+  }
+
+  _mountInlineInput(containerEl, item, placeholder) {
+    containerEl.innerHTML = "";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "watch-inline-input";
+    input.value = item.name || "";
+    input.placeholder = placeholder;
+
+    let finished = false;
+    const finish = async (save) => {
+      if (finished) return;
+      finished = true;
+      if (save) {
+        await this.commitInlineEdit(item, input.value);
+      } else {
+        this.cancelInlineEdit();
+      }
+    };
+
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") finish(true);
+      if (e.key === "Escape") finish(false);
+    });
+    input.addEventListener("blur", () => finish(true));
+    input.addEventListener("click", (e) => e.stopPropagation());
+
+    containerEl.appendChild(input);
+    setTimeout(() => {
+      input.focus();
+      input.select();
+    }, 0);
+  }
+
   render() {
     if (this.ui.listSelect) {
       this.ui.listSelect.innerHTML = "";
       for (const list of this.state.lists) {
         const opt = document.createElement("option");
         opt.value = list.id;
-        opt.textContent = `${list.name} (${list.items.length})`;
+        const count = list.items.filter((i) => i.source !== "divider").length;
+        opt.textContent = `${list.name} (${count})`;
         if (list.id === this.state.activeId) opt.selected = true;
         this.ui.listSelect.appendChild(opt);
       }
@@ -465,13 +638,61 @@
       return;
     }
 
-    for (const item of this.items) {
+    this.items.forEach((item, idx) => {
+      const itemKey = `${item.source}:${item.ticker}`;
+      const isEditing = this.editingKey === itemKey;
       const row = document.createElement("div");
+
+      // Отрисовка разделителя
+      if (item.source === "divider") {
+        row.className = "watch-row watch-divider";
+        row.title =
+          "Двойной клик — задать название группы; перетащите для перемещения";
+
+        const lineWrap = document.createElement("div");
+        lineWrap.className = "watch-divider-line" + (item.name ? "" : " empty");
+
+        if (isEditing) {
+          this._mountInlineInput(
+            lineWrap,
+            item,
+            "Название разделителя (Enter — сохранить)",
+          );
+        } else if (item.name) {
+          const label = document.createElement("span");
+          label.className = "watch-divider-text";
+          label.textContent = item.name;
+          lineWrap.appendChild(label);
+        }
+
+        const delBtn = document.createElement("span");
+        delBtn.className = "watch-del";
+        delBtn.title = "Удалить разделитель";
+        delBtn.textContent = "×";
+        delBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          this.remove(item.source, item.ticker);
+        });
+
+        row.addEventListener("dblclick", (e) => {
+          if (e.target.classList.contains("watch-del")) return;
+          e.stopPropagation();
+          this.startInlineEdit(item);
+        });
+
+        row.appendChild(lineWrap);
+        row.appendChild(delBtn);
+        this._attachDragHandlers(row, idx, isEditing);
+        container.appendChild(row);
+        return;
+      }
+
+      // Отрисовка обычной строки инструмента
       const isActive =
         item.source === currentSource && item.ticker === currentTicker;
       row.className = "watch-row" + (isActive ? " active" : "");
 
-      const quote = this.quotesMap[`${item.source}:${item.ticker}`];
+      const quote = this.quotesMap[itemKey];
       const priceText =
         quote && quote.price !== null && quote.price !== undefined
           ? quote.price
@@ -546,9 +767,24 @@
         </div>
       `;
 
+      if (isEditing) {
+        const leftCol = row.querySelector(".watch-left");
+        this._mountInlineInput(
+          leftCol,
+          item,
+          `Отображаемое имя для ${item.ticker}`,
+        );
+      }
+
       row.addEventListener("click", (e) => {
-        if (e.target.classList.contains("watch-del")) return;
+        if (isEditing || e.target.classList.contains("watch-del")) return;
         this.onSelect(item.source, item.ticker);
+      });
+
+      row.addEventListener("dblclick", (e) => {
+        if (e.target.classList.contains("watch-del")) return;
+        e.stopPropagation();
+        this.startInlineEdit(item);
       });
 
       row.querySelector(".watch-del").addEventListener("click", (e) => {
@@ -556,8 +792,9 @@
         this.remove(item.source, item.ticker);
       });
 
+      this._attachDragHandlers(row, idx, isEditing);
       container.appendChild(row);
-    }
+    });
   }
 
   exportWatchlists() {
