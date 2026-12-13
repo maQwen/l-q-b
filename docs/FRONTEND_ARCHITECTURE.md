@@ -1,6 +1,7 @@
 ﻿# Архитектура фронтенда (Vanilla JS + TradingView Lightweight Charts)
 
 ## 1. Архитектурные принципы
+
 1. **Без сборщиков и бандлеров:** приложение построено на классических ES6-классах в глобальной области видимости, подключаемых через теги `<script src="...">` в `public/index.html`.
 2. **Thin Client + Client-Side Math:**
    - Фронтенд не хранит исторические котировки в `IndexedDB` и не обращается напрямую к внешним биржам — все запросы идут к локальному PowerShell REST API (`/api/*`).
@@ -32,7 +33,9 @@ public/
 ```
 
 ### Порядок подключения скриптов в `public/index.html`
+
 Поскольку сборщик не используется, скрипты подключаются строго от базовых классов к координатору:
+
 1. `vendor/lightweight-charts.js`
 2. `js/providers/base-provider.js`
 3. `js/providers/backend-provider.js`
@@ -46,28 +49,35 @@ public/
 ## 3. Описание ключевых модулей
 
 ### `BaseDataProvider` и `BackendDataProvider` (`js/providers/`)
+
 - **`BaseDataProvider`:** определяет метод `getIntervalConfig(targetInterval)`, который проверяет наличие целевого интервала в списке `nativeIntervals` провайдера. Если интервал не поддерживается нативно (например, `M5` для MOEX), автоматически выбирается ближайший меньший делимый нативный интервал (`M1`) и выставляется флаг `isAggregated = true`.
 - **`BackendDataProvider`:**
   - Маппит внутренние числовые коды таймфреймов UI (`'1'`, `'5'`, `'10'`, `'15'`, `'30'`, `'60'`, `'240'`, `'24'`) в строковые коды REST API (`'M1'`, `'M5'`, `'M10'`, `'M15'`, `'M30'`, `'H1'`, `'H4'`, `'D1'`) и обратно.
   - Передаёт флаг `lastStale` наверх при работе в офлайн-режиме (когда сервер отдал данные из SQLite при недоступности биржи).
 
 ### `MarketRepository` (`js/repository.js`)
+
 Единый фасад доступа к рыночным данным для `ChartApp`, `WatchlistManager` и `FormulaDataProvider`:
+
 - **`initProviders()`:** при старте запрашивает `GET /api/providers`, регистрирует экземпляры `BackendDataProvider` для каждой площадки (`moex_shares`, `moex_index` и др.) и формирует `availableSources` для UI.
 - **`resampleCandles()`:** выполняет клиентскую агрегацию (склейку) базовых свечей в производные таймфреймы (`M5`, `M15` из `M1`; `M30` из `M10`; `H4` из `H1`).
 - **`loadSeries()` / `fetchRecentTail()` / `loadOlderHistory()`:** управляют первичной загрузкой истории, дозагрузкой последних 50 свечей при автообновлении и ленивой подгрузкой ранней истории влево.
 - **`importFileCandles()` / `clearCache()`:** отправляют распарсенные из файла свечи в SQLite (`POST /api/candles/import`) и очищают серверный кэш (`POST /api/cache/clear`).
 
 ### `FormulaDataProvider` (`js/providers/formula-provider.js`)
+
 - Вычисляет пользовательские арифметические выражения (`TATNP/TATN`, `(SBER - 1.05 * SBERP)`, `MOEX:LKOH/IDX:IMOEX`).
 - Делегирует загрузку базовых компонентов в `MarketRepository.fetchSingleTickerSeries()`, выравнивает ряды по пересечению временных меток `time` через `Map` и рассчитывает `O, H, L, C` (`volume = 0`).
 
 ### `ChartView` (`js/chart-view.js`)
+
 - Инкапсулирует работу с `LightweightCharts` (совместимость с API v5 `addSeries` и v4 `addCandlestickSeries`).
+- Поддерживает **Multi-series Overlay** (`setOverlayData`, `updateOverlayBar`, `removeOverlay`): отображает до 4 дополнительных линейных серий поверх основного графика, управляет режимом правой шкалы цен (`Normal` `₽` / `Percentage` `%`) и рендерит интерактивную панель-легенду наложенных инструментов.
 - Отображает свечи (`candleSeries`), линию (`lineSeries`), гистограмму объёмов (`volumeSeries`) и плавающую легенду с пользовательским именем инструмента, таймфреймом и изменением в `%`.
 - Форматирует метки оси времени и перекрестия в **локальном часовом поясе браузера (Ижевск, UTC+4)**.
 - Обеспечивает точечное обновление последнего бара (`updateBar`) без сброса масштаба и отслеживает скролл к левому краю (`logicalRange.from < 25`) для вызова `onNeedMoreHistory()`.
 
 ### `WatchlistManager` (`js/watchlist.js`) и `ChartApp` (`js/app.js`)
+
 - **`WatchlistManager`:** загружает и сохраняет списки избранного в SQLite через `/api/watchlists`, поддерживает экспорт/импорт JSON, группирует инструменты по провайдерам и вычисляет значения формул.
 - **`ChartApp`:** координирует UI, переводит графики формул в линейный режим, защищает автообновление от наложения запросов (`isAutoRefreshing`) и замедляет фоновый опрос до **300 секунд** при переключении вкладки (`visibilitychange`).

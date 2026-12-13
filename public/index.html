@@ -46,7 +46,7 @@
         >
           <button
             type="button"
-            class="tf-btn active"
+            class="tf-btn"
             data-interval="1"
             data-label="1 Минута (M1)"
           >
@@ -102,7 +102,7 @@
           </button>
           <button
             type="button"
-            class="tf-btn"
+            class="tf-btn active"
             data-interval="24"
             data-label="1 День (D1)"
           >
@@ -116,6 +116,21 @@
           <option value="candles" selected>Свечи</option>
           <option value="line">Линия</option>
         </select>
+
+        <button
+          id="addOverlayBtn"
+          title="Наложить ещё один инструмент на график (Overlay)"
+          style="padding: 7px 10px"
+        >
+          ＋ Сравнить
+        </button>
+        <button
+          id="scaleModeBtn"
+          title="Переключить режим шкалы цен: Абсолютный (₽) / Процентный (%)"
+          style="padding: 7px 10px; min-width: 36px; font-weight: 600"
+        >
+          ₽
+        </button>
       </div>
 
       <!-- Островок 3: Обновление, кэш и автоопрос -->
@@ -347,6 +362,40 @@
             Отмена
           </button>
           <button id="saveFileModalBtn">Сохранить и открыть</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Модальное окно наложения инструмента (Multi-series Overlay) -->
+    <div id="overlayModal" class="modal-overlay" style="display: none">
+      <div class="modal-card" style="width: 380px">
+        <div class="modal-header">
+          <span>Наложить инструмент на график</span>
+          <button id="closeOverlayModalBtn" class="modal-close" title="Закрыть">
+            ×
+          </button>
+        </div>
+        <div class="modal-body">
+          <label class="modal-label">
+            Источник данных:
+            <select id="overlaySourceSelect"></select>
+          </label>
+
+          <label class="modal-label">
+            Тикер или формула:
+            <input
+              type="text"
+              id="overlayTickerInput"
+              placeholder="Например: IMOEX, GAZP или TATNP/TATN"
+              style="text-transform: uppercase; font-family: monospace"
+            />
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button id="cancelOverlayModalBtn" style="background: #434651">
+            Отмена
+          </button>
+          <button id="saveOverlayModalBtn">Наложить</button>
         </div>
       </div>
     </div>
