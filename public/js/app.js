@@ -11,16 +11,14 @@
     this.currentCacheKey = null;
     this.pendingFileCandles = [];
     this.selectedInterval = "24";
-    this.overlays = new Map(); // key -> { sourceKey, ticker, candles }
 
     this.ui = {
       source: document.getElementById("sourceSelect"),
       modalSource: document.getElementById("modalSourceSelect"),
+      overlaySource: document.getElementById("overlaySourceSelect"),
       ticker: document.getElementById("tickerInput"),
       intervalGroup: document.getElementById("intervalGroup"),
       chartType: document.getElementById("chartTypeSelect"),
-      addOverlayBtn: document.getElementById("addOverlayBtn"),
-      scaleModeBtn: document.getElementById("scaleModeBtn"),
       loadBtn: document.getElementById("loadBtn"),
       stopBtn: document.getElementById("stopBtn"),
       clearCacheBtn: document.getElementById("clearCacheBtn"),
@@ -28,13 +26,6 @@
       refreshSecInput: document.getElementById("refreshSecInput"),
       fileInput: document.getElementById("fileInput"),
       status: document.getElementById("statusText"),
-
-      overlayModal: document.getElementById("overlayModal"),
-      overlaySourceSelect: document.getElementById("overlaySourceSelect"),
-      overlayTickerInput: document.getElementById("overlayTickerInput"),
-      closeOverlayModalBtn: document.getElementById("closeOverlayModalBtn"),
-      cancelOverlayModalBtn: document.getElementById("cancelOverlayModalBtn"),
-      saveOverlayModalBtn: document.getElementById("saveOverlayModalBtn"),
 
       fileSaveModal: document.getElementById("fileSaveModal"),
       fileTickerInput: document.getElementById("fileTickerInput"),
@@ -61,8 +52,14 @@
       }),
     });
 
+    this.overlayManager = new OverlayManager(this.repo, this.chartView, {
+      onStatus: (text) => this.setStatus(text),
+      getCurrentParams: () => this.currentParams,
+      getItemName: (source, ticker) =>
+        this.watchlist.getItemName(source, ticker),
+    });
+
     this.chartView.onNeedMoreHistory = () => this.loadMoreHistory();
-    this.chartView.onRemoveOverlay = (key) => this.removeOverlay(key);
     this._bindEvents();
   }
 
@@ -81,7 +78,7 @@
     const targetSelects = [
       this.ui.source,
       this.ui.modalSource,
-      this.ui.overlaySourceSelect,
+      this.ui.overlaySource,
     ].filter(Boolean);
 
     targetSelects.forEach((sel) => (sel.innerHTML = ""));
@@ -179,56 +176,6 @@
       this.chartView.setChartType(e.target.value);
     });
 
-    if (this.ui.scaleModeBtn) {
-      this.ui.scaleModeBtn.addEventListener("click", () => {
-        const nextMode =
-          this.chartView.priceScaleMode === "percentage"
-            ? "normal"
-            : "percentage";
-        this._applyScaleMode(nextMode);
-      });
-    }
-
-    if (this.ui.addOverlayBtn) {
-      this.ui.addOverlayBtn.addEventListener("click", () =>
-        this.openOverlayModal(),
-      );
-    }
-    if (this.ui.closeOverlayModalBtn) {
-      this.ui.closeOverlayModalBtn.addEventListener("click", () =>
-        this.closeOverlayModal(),
-      );
-    }
-    if (this.ui.cancelOverlayModalBtn) {
-      this.ui.cancelOverlayModalBtn.addEventListener("click", () =>
-        this.closeOverlayModal(),
-      );
-    }
-    if (this.ui.overlayModal) {
-      this.ui.overlayModal.addEventListener("click", (e) => {
-        if (e.target === this.ui.overlayModal) this.closeOverlayModal();
-      });
-    }
-    if (this.ui.saveOverlayModalBtn) {
-      this.ui.saveOverlayModalBtn.addEventListener("click", () =>
-        this.confirmAddOverlay(),
-      );
-    }
-    if (this.ui.overlayTickerInput) {
-      this.ui.overlayTickerInput.addEventListener("input", (e) => {
-        if (
-          this.repo.isFormula(e.target.value) &&
-          this.ui.overlaySourceSelect
-        ) {
-          this.ui.overlaySourceSelect.value = "formula";
-        }
-      });
-      this.ui.overlayTickerInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") this.confirmAddOverlay();
-        if (e.key === "Escape") this.closeOverlayModal();
-      });
-    }
-
     if (this.ui.intervalGroup) {
       this.ui.intervalGroup.addEventListener("click", (e) => {
         const btn = e.target.closest(".tf-btn");
@@ -293,127 +240,6 @@
     );
   }
 
-  _applyScaleMode(mode) {
-    this.chartView.setPriceScaleMode(mode);
-    if (this.ui.scaleModeBtn) {
-      const isPct = mode === "percentage";
-      this.ui.scaleModeBtn.textContent = isPct ? "%" : "₽";
-      this.ui.scaleModeBtn.style.background = isPct ? "#2962ff" : "";
-    }
-  }
-
-  openOverlayModal() {
-    if (this.overlays.size >= 4) {
-      this.setStatus("Максимум 4 наложенных инструмента одновременно.");
-      return;
-    }
-    if (this.ui.overlaySourceSelect) {
-      this.ui.overlaySourceSelect.value =
-        this.currentSource === "formula" || this.currentSource === "file"
-          ? this.repo.availableSources[0]?.key || "moex_shares"
-          : this.currentSource;
-    }
-    if (this.ui.overlayTickerInput) {
-      this.ui.overlayTickerInput.value = "";
-    }
-    this.ui.overlayModal.style.display = "flex";
-    this.ui.overlayTickerInput?.focus();
-  }
-
-  closeOverlayModal() {
-    if (this.ui.overlayModal) {
-      this.ui.overlayModal.style.display = "none";
-    }
-  }
-
-  async confirmAddOverlay() {
-    const rawTicker = (this.ui.overlayTickerInput?.value || "")
-      .trim()
-      .toUpperCase();
-    if (!rawTicker) {
-      this.ui.overlayTickerInput?.focus();
-      return;
-    }
-
-    const reqSource = this.ui.overlaySourceSelect?.value || "moex_shares";
-    const providerKey = this.repo.resolveProviderKey(reqSource, rawTicker);
-    const key = `${providerKey}:${rawTicker}`;
-
-    if (
-      providerKey === this.currentSource &&
-      rawTicker === this.currentTicker
-    ) {
-      this.setStatus(`${rawTicker} уже открыт как основной график.`);
-      return;
-    }
-
-    this.closeOverlayModal();
-    this.setStatus(`Загрузка наложения ${rawTicker}...`);
-
-    try {
-      const { finalData } = await this.repo.loadSeries({
-        sourceKey: providerKey,
-        ticker: rawTicker,
-        interval: this.currentInterval,
-      });
-
-      if (!finalData || finalData.length === 0) {
-        this.setStatus(`Нет данных для наложения ${rawTicker}.`);
-        return;
-      }
-
-      const customName = this.watchlist.getItemName(providerKey, rawTicker);
-      const label = customName ? `${rawTicker} (${customName})` : rawTicker;
-
-      this.overlays.set(key, {
-        sourceKey: providerKey,
-        ticker: rawTicker,
-        label,
-        candles: finalData,
-      });
-
-      this.chartView.setOverlayData(key, label, finalData);
-
-      // При первом наложении автоматически включаем процентную шкалу (%)
-      if (this.overlays.size === 1) {
-        this._applyScaleMode("percentage");
-      }
-
-      this.setStatus(
-        `Наложен график ${rawTicker} (${finalData.length} баров, шкала %).`,
-      );
-    } catch (err) {
-      this.setStatus(`Ошибка наложения ${rawTicker}: ${err.message}`);
-    }
-  }
-
-  removeOverlay(key) {
-    this.overlays.delete(key);
-    this.chartView.removeOverlay(key);
-    if (this.overlays.size === 0) {
-      this._applyScaleMode("normal");
-    }
-  }
-
-  async _reloadAllOverlays(interval) {
-    if (this.overlays.size === 0) return;
-
-    const entries = Array.from(this.overlays.entries());
-    await Promise.all(
-      entries.map(async ([key, ov]) => {
-        try {
-          const { finalData } = await this.repo.loadSeries({
-            sourceKey: ov.sourceKey,
-            ticker: ov.ticker,
-            interval,
-          });
-          ov.candles = finalData || [];
-          this.chartView.setOverlayData(key, ov.label, ov.candles);
-        } catch (_) {}
-      }),
-    );
-  }
-
   setStatus(text) {
     this.ui.status.textContent = text;
   }
@@ -471,21 +297,7 @@
         this.chartView.updateBar(mergedToday.at(-1));
       }
 
-      // Обновляем хвосты наложенных графиков
-      for (const [key, ov] of this.overlays.entries()) {
-        try {
-          const ovTail = await this.repo.fetchRecentTail({
-            sourceKey: ov.sourceKey,
-            ticker: ov.ticker,
-            interval,
-          });
-          if (ovTail.mergedToday && ovTail.mergedToday.length > 0) {
-            ov.candles = this.repo.mergeBars(ov.candles, ovTail.mergedToday);
-            this.chartView.updateOverlayBar(key, ovTail.mergedToday.at(-1));
-          }
-        } catch (_) {}
-      }
-
+      await this.overlayManager.refreshTails(interval);
       await this.watchlist.refreshQuotes();
     } catch (_) {
     } finally {
@@ -529,7 +341,7 @@
       this.chartView.setTitle(ticker, customName, intervalLabel);
       this.chartView.setData(finalData);
 
-      await this._reloadAllOverlays(interval);
+      await this.overlayManager.reloadAll(interval);
 
       const staleNote = this.repo.isOfflineStale ? " [офлайн-кэш]" : "";
       this.setStatus(
@@ -570,24 +382,7 @@
       if (res.addedCount > 0) {
         this.currentCandles = res.combined;
         this.chartView.prependData(this.currentCandles, res.addedCount);
-
-        // Подгружаем историю и для наложенных графиков
-        for (const [key, ov] of this.overlays.entries()) {
-          if (!ov.candles || ov.candles.length === 0) continue;
-          try {
-            const ovOlder = await this.repo.loadOlderHistory({
-              sourceKey: ov.sourceKey,
-              ticker: ov.ticker,
-              interval,
-              earliestTime: ov.candles.at(0).time,
-              currentCandles: ov.candles,
-            });
-            if (ovOlder.addedCount > 0) {
-              ov.candles = ovOlder.combined;
-              this.chartView.setOverlayData(key, ov.label, ov.candles);
-            }
-          } catch (_) {}
-        }
+        await this.overlayManager.loadOlderHistory(interval);
 
         this.setStatus(
           `Подгружено +${res.addedCount} ранних свечей (всего ${this.currentCandles.length}).`,

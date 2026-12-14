@@ -43,6 +43,7 @@ local-quote-board/
 ├── data/                        # Каталог runtime-базы cache.db (создаётся автоматически)
 └── public/                      # Публичный корень веб-приложения
     ├── index.html
+    ├── partials/                # Модульные HTML-фрагменты (watchlist.html, modals.html)
     ├── vendor/                  # Локальная копия Lightweight Charts™
     ├── css/
     └── js/                      # Модули UI, репозитория, Watchlist и клиентских провайдеров

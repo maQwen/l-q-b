@@ -1,12 +1,14 @@
 ﻿* {
   box-sizing: border-box;
 }
+
 html,
 body {
   height: 100%;
   margin: 0;
   overflow: hidden;
 }
+
 body {
   font-family:
     -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -16,17 +18,30 @@ body {
   display: flex;
   flex-direction: column;
 }
+
+/* === Верхняя панель (Toolbar) и «островки» === */
 .toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
   margin-bottom: 10px;
   background: #1e222d;
-  padding: 10px 14px;
+  padding: 6px 10px;
   border-radius: 6px;
-  flex-shrink: 0; /* Тулбар не сжимается по высоте */
+  flex-shrink: 0;
 }
+
+.toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #131722;
+  border: 1px solid #2a2e39;
+  border-radius: 6px;
+  padding: 3px 6px;
+}
+
 input[type="text"],
 input[type="number"],
 select {
@@ -37,369 +52,238 @@ select {
   border-radius: 4px;
   font-size: 14px;
 }
+
 button,
 .file-label {
   background: #2962ff;
-  color: white;
+  color: #ffffff;
   border: none;
   padding: 7px 13px;
   border-radius: 4px;
   cursor: pointer;
   font-size: 14px;
   user-select: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
+
 button:hover,
 .file-label:hover {
   background: #1e53e5;
 }
+
 button:disabled {
   background: #363a45;
   color: #787b86;
   cursor: not-allowed;
 }
+
+.toolbar-group select,
+.toolbar-group input[type="text"],
+.toolbar-group input[type="number"],
+.toolbar-group button,
+.toolbar-group .file-label {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 13px;
+  border-radius: 4px;
+}
+
+.toolbar-group .icon-btn {
+  padding: 0 9px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+#addWatchBtn {
+  background: #2a2e39;
+  border: 1px solid #363a45;
+}
+
+#addWatchBtn:hover {
+  background: #363a45;
+  border-color: #2962ff;
+}
+
 #stopBtn {
   background: #ef5350;
   display: none;
 }
+
 #clearCacheBtn {
   background: #434651;
 }
-#addWatchBtn {
+
+#clearCacheBtn:hover {
+  background: #525663;
+}
+
+.group-sep {
+  width: 1px;
+  height: 18px;
   background: #2a2e39;
-  border: 1px solid #363a45;
-  padding: 7px 10px;
+  margin: 0 2px;
 }
-#addWatchBtn:hover {
-  border-color: #2962ff;
+
+.auto-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: #b2b5be;
+  cursor: pointer;
+  user-select: none;
+  padding-left: 2px;
 }
+
+.tf-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.toolbar-group .tf-btn {
+  background: transparent;
+  color: #8c919e;
+  border: 1px solid transparent;
+  padding: 0 7px;
+  height: 26px;
+  font-size: 12px;
+  font-weight: 500;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.toolbar-group .tf-btn:hover {
+  background: #2a2e39;
+  color: #d1d4dc;
+}
+
+.toolbar-group .tf-btn.active {
+  background: #2962ff;
+  color: #ffffff;
+  font-weight: 600;
+}
+
 input[type="file"] {
   display: none;
 }
 
-/* Основная рабочая область: график слева, Watchlist справа */
-/* Рабочая область занимает всё оставшееся пространство по высоте окна */
+/* === Основная рабочая область === */
 .workspace {
   display: flex;
   gap: 12px;
   align-items: stretch;
   flex: 1;
-  min-height: 0; /* Обязательно для корректного сжатия Flexbox-элементов при уменьшении окна */
+  min-height: 0;
 }
-#chart {
+
+.chart-area {
   flex: 1;
   min-width: 0;
   height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#chart {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   border-radius: 6px;
   overflow: hidden;
 }
 
-/* Правая панель Watchlist */
-.watchlist-panel {
-  width: 250px;
+.status-bar {
+  font-size: 12px;
+  color: #8c919e;
+  background: #1e222d;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid #2a2e39;
   flex-shrink: 0;
+}
+
+/* === Панель Watchlist === */
+.watchlist-panel {
+  width: 300px;
+  min-width: 260px;
   background: #1e222d;
   border-radius: 6px;
+  border: 1px solid #2a2e39;
   display: flex;
   flex-direction: column;
-  border: 1px solid #2a2e39;
   overflow: hidden;
+  flex-shrink: 0;
 }
+
 .watchlist-header {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: 10px 12px;
+  gap: 4px;
+  padding: 8px 10px;
+  background: #181c27;
   border-bottom: 1px solid #2a2e39;
+}
+
+.watchlist-header select {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
   font-size: 13px;
-  font-weight: 600;
-  color: #9598a1;
 }
+
 .watchlist-header button {
-  background: transparent;
-  color: #9598a1;
-  padding: 2px 6px;
-  font-size: 14px;
-}
-.watchlist-header button:hover {
-  color: #ffffff;
   background: #2a2e39;
+  color: #d1d4dc;
+  border: 1px solid #363a45;
+  height: 28px;
+  padding: 0 7px;
+  font-size: 13px;
 }
-.watchlist-list {
+
+.watchlist-header button:hover {
+  background: #363a45;
+  border-color: #2962ff;
+}
+
+.watchlist-header .del-list-btn:hover {
+  border-color: #ef5350;
+  color: #ef5350;
+}
+
+.watchlist-body {
   flex: 1;
   overflow-y: auto;
 }
 
+/* === Строки, разделители и Drag & Drop в Watchlist === */
 .watch-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 9px 12px;
-  border-bottom: 1px solid rgba(42, 46, 57, 0.6);
-  cursor: pointer;
-  transition: 0.12s;
-}
-.watch-row:hover {
-  background: #262b38;
-}
-.watch-row.active {
-  background: rgba(41, 98, 255, 0.16);
-  border-left: 3px solid #2962ff;
-  padding-left: 9px;
-}
-
-.watch-left {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.watch-ticker {
-  font-size: 13px;
-  font-weight: 600;
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.watch-badge {
-  font-size: 10px;
-  color: #787b86;
-  background: #2a2e39;
-  padding: 1px 4px;
-  border-radius: 3px;
-}
-
-.watch-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.watch-quotes {
-  text-align: right;
-  font-family: monospace, sans-serif;
-}
-.watch-price {
-  font-size: 13px;
-  font-weight: 600;
-  color: #d1d4dc;
-}
-.watch-change {
-  font-size: 11px;
-}
-.up {
-  color: #26a69a;
-}
-.down {
-  color: #ef5350;
-}
-.flat {
-  color: #787b86;
-}
-
-.watch-del {
-  color: #5d606b;
-  font-size: 15px;
-  padding: 2px 5px;
-  border-radius: 3px;
-  opacity: 0;
-  transition: 0.12s;
-}
-.watch-row:hover .watch-del {
-  opacity: 1;
-}
-.watch-del:hover {
-  color: #ef5350;
-  background: rgba(239, 83, 80, 0.15);
-}
-
-.status {
-  font-size: 13px;
-  color: #9598a1;
-  margin-top: 8px;
-  display: flex;
-  justify-content: space-between;
-  flex-shrink: 0; /* Строка статуса всегда остаётся видна внизу */
-}
-/* Модальное окно */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(10, 14, 23, 0.75);
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  backdrop-filter: blur(2px);
-}
-.modal-card {
-  background: #1e222d;
-  border: 1px solid #363a45;
-  border-radius: 8px;
-  width: 460px;
-  max-width: 92vw;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
-  overflow: hidden;
-}
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 16px;
-  border-bottom: 1px solid #2a2e39;
-  font-weight: 600;
-  font-size: 14px;
-  color: #ffffff;
-}
-.modal-close {
-  background: transparent;
-  color: #787b86;
-  font-size: 18px;
-  padding: 0 6px;
-}
-.modal-close:hover {
-  color: #ffffff;
-  background: #2a2e39;
-}
-.modal-body {
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.modal-label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-  color: #9598a1;
-}
-.modal-label input,
-.modal-label select {
-  width: 100%;
-  padding: 9px 11px;
-  font-size: 14px;
-}
-.modal-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 12px 16px;
-  background: #181c27;
-  border-top: 1px solid #2a2e39;
-}
-
-/* Подзаголовок с формулой/тикером под названием в Watchlist */
-.watch-sub {
-  font-size: 11px;
-  color: #787b86;
-  font-family: monospace, sans-serif;
-  max-width: 135px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.watchlist-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 10px;
-  border-bottom: 1px solid #2a2e39;
-}
-.watchlist-header select {
-  flex: 1;
-  min-width: 0;
-  padding: 4px 6px;
-  font-size: 13px;
-  font-weight: 600;
-  background: #262b38;
-  border: 1px solid #363a45;
-  color: #ffffff;
-}
-.watchlist-header button {
-  background: transparent;
-  color: #9598a1;
-  padding: 3px 5px;
-  font-size: 13px;
-  border-radius: 3px;
-  flex-shrink: 0;
-}
-.watchlist-header button:hover {
-  color: #ffffff;
-  background: #2a2e39;
-}
-.watchlist-header button.del-list-btn:hover {
-  color: #ef5350;
-}
-.watchlist-footer {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
-  border-top: 1px solid #2a2e39;
-  background: #181c27;
-}
-.merge-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: #9598a1;
-  cursor: pointer;
-  user-select: none;
-}
-.footer-btns {
-  display: flex;
-  gap: 6px;
-}
-.footer-btns button {
-  flex: 1;
-  background: #262b38;
-  border: 1px solid #363a45;
-  color: #9598a1;
-  padding: 5px 8px;
-  font-size: 12px;
-  border-radius: 4px;
-}
-.footer-btns button:hover {
-  color: #ffffff;
-  border-color: #2962ff;
-}
-.watchlist-footer {
-  display: flex;
-  gap: 6px;
-  padding: 8px 10px;
-  border-top: 1px solid #2a2e39;
-  background: #181c27;
-}
-.watchlist-footer button {
-  flex: 1;
-  background: #262b38;
-  border: 1px solid #363a45;
-  color: #9598a1;
-  padding: 5px 8px;
-  font-size: 12px;
-  border-radius: 4px;
-}
-.watchlist-footer button:hover {
-  color: #ffffff;
-  border-color: #2962ff;
-}
-.watch-range {
-  font-size: 10px;
-  color: #787b86;
-  font-family: monospace, sans-serif;
-  margin-top: 2px;
-  white-space: nowrap;
-}
-
-/* Разделители, Drag & Drop и inline-редактирование в Watchlist */
-.watch-row {
-  cursor: grab;
   position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 7px 10px;
+  border-bottom: 1px solid #2a2e39;
+  cursor: grab;
+  transition: background 0.12s;
 }
 
 .watch-row:active {
   cursor: grabbing;
+}
+
+.watch-row:hover {
+  background: #262b38;
+}
+
+.watch-row.active {
+  background: rgba(41, 98, 255, 0.16);
+  box-shadow: inset 3px 0 0 #2962ff;
 }
 
 .watch-row.dragging {
@@ -414,13 +298,115 @@ input[type="file"] {
   box-shadow: inset 0 -2px 0 #2962ff;
 }
 
+.watch-left {
+  min-width: 0;
+  flex: 1;
+  padding-right: 8px;
+}
+
+.watch-ticker {
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.watch-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #2a2e39;
+  color: #9598a1;
+  flex-shrink: 0;
+}
+
+.watch-sub {
+  font-size: 11px;
+  color: #8c919e;
+  font-family: monospace;
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.watch-range {
+  font-size: 10px;
+  color: #6c7280;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.watch-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.watch-quotes {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.watch-price {
+  font-size: 13px;
+  font-weight: 600;
+  color: #d1d4dc;
+}
+
+.watch-change {
+  font-size: 11px;
+  margin-top: 1px;
+}
+
+.watch-change.up {
+  color: #26a69a;
+}
+
+.watch-change.down {
+  color: #ef5350;
+}
+
+.watch-change.flat {
+  color: #8c919e;
+}
+
+.watch-del {
+  color: #787b86;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 3px;
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity 0.15s ease,
+    color 0.15s ease;
+}
+
+.watch-row:hover .watch-del {
+  opacity: 1;
+}
+
+.watch-del:hover {
+  color: #ef5350;
+  background: rgba(239, 83, 80, 0.15);
+}
+
+/* === Разделители и inline-редактирование в Watchlist === */
 .watch-row.watch-divider {
   padding: 5px 10px;
   min-height: 26px;
   background: rgba(42, 46, 57, 0.45);
   border-bottom: 1px solid #2a2e39;
-  display: flex;
-  align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
@@ -472,104 +458,110 @@ input[type="file"] {
   outline: none;
 }
 
-/* === Группировка тулбара в «островки» и быстрые таймфреймы === */
-.toolbar {
-  gap: 8px;
-  padding: 6px 10px;
-  flex-wrap: wrap;
-}
-
-.toolbar-group {
-  display: inline-flex;
+/* === Футер Watchlist === */
+.watchlist-footer {
+  display: flex;
+  justify-content: space-between;
   align-items: center;
+  padding: 8px 10px;
+  background: #181c27;
+  border-top: 1px solid #2a2e39;
+  gap: 6px;
+}
+
+.watch-io-btns {
+  display: flex;
   gap: 5px;
-  background: #131722;
-  border: 1px solid #2a2e39;
-  border-radius: 6px;
-  padding: 3px 6px;
 }
 
-.toolbar-group select,
-.toolbar-group input[type="text"],
-.toolbar-group input[type="number"],
-.toolbar-group button,
-.toolbar-group .file-label {
-  height: 28px;
-  padding: 0 8px;
-  font-size: 13px;
-  border-radius: 4px;
-}
-
-.toolbar-group .icon-btn {
-  padding: 0 9px;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.group-sep {
-  width: 1px;
-  height: 18px;
+.watch-io-btns button {
   background: #2a2e39;
-  margin: 0 2px;
+  color: #d1d4dc;
+  border: 1px solid #363a45;
+  padding: 4px 8px;
+  font-size: 12px;
 }
 
-.auto-label {
+.watch-io-btns button:hover {
+  border-color: #2962ff;
+}
+
+.merge-label {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 13px;
+  font-size: 12px;
   color: #b2b5be;
   cursor: pointer;
   user-select: none;
-  padding-left: 2px;
 }
 
-.tf-tabs {
-  display: inline-flex;
+/* === Модальные окна === */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 12, 18, 0.72);
+  display: flex;
   align-items: center;
-  gap: 2px;
+  justify-content: center;
+  z-index: 1000;
 }
 
-.toolbar-group .tf-btn {
+.modal-card {
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  background: #1e222d;
+  border: 1px solid #363a45;
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  background: #181c27;
+  border-bottom: 1px solid #2a2e39;
+  font-size: 14px;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.modal-close {
   background: transparent;
   color: #8c919e;
-  border: 1px solid transparent;
-  padding: 0 7px;
-  height: 26px;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    color 0.15s;
+  font-size: 18px;
+  padding: 0 4px;
+  line-height: 1;
 }
 
-.toolbar-group .tf-btn:hover {
-  background: #2a2e39;
-  color: #d1d4dc;
-}
-
-.toolbar-group .tf-btn.active {
-  background: #2962ff;
+.modal-close:hover {
+  background: transparent;
   color: #ffffff;
-  font-weight: 600;
 }
 
-/* === Табличные цифры и скрытие кнопок удаления до наведения в Watchlist === */
-.watch-price,
-.watch-change,
-.watch-range {
-  font-variant-numeric: tabular-nums;
+.modal-body {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
-.watch-row .watch-del {
-  opacity: 0;
-  transition:
-    opacity 0.15s ease,
-    color 0.15s ease;
+.modal-label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: #b2b5be;
 }
 
-.watch-row:hover .watch-del {
-  opacity: 1;
-  cursor: pointer;
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px;
+  background: #181c27;
+  border-top: 1px solid #2a2e39;
 }

@@ -237,6 +237,40 @@ Describe 'Router (Маршрутизация REST API и безопасная р
 
             $ctx.Response.StatusCode | Should Be 403
         }
+
+        It 'Склеивает директивы <!-- @include ... --> внутри HTML и блокирует выход за пределы public/' {
+            $partialsDir = Join-Path $TestPublic 'partials'
+            New-Item -ItemType Directory -Path $partialsDir -Force | Out-Null
+
+            $partFile = Join-Path $partialsDir 'footer.html'
+            [System.IO.File]::WriteAllText($partFile, '<footer>Встроенный футер</footer>', [System.Text.Encoding]::UTF8)
+
+            # Секретный файл за пределами public/
+            $secretFile = Join-Path $TestRoot 'secret.txt'
+            [System.IO.File]::WriteAllText($secretFile, 'TOP_SECRET_DATA', [System.Text.Encoding]::UTF8)
+
+            $tplHtml = @'
+<html>
+<body>
+<!-- @include partials/footer.html -->
+<!-- @include ../secret.txt -->
+<!-- @include partials/missing.html -->
+</body>
+</html>
+'@
+            [System.IO.File]::WriteAllText((Join-Path $TestPublic 'index.html'), $tplHtml, [System.Text.Encoding]::UTF8)
+
+            $ctx = New-MockHttpContext -Method 'GET' -RawUrl 'http://localhost:8080/'
+            Invoke-HttpRequest -Context $ctx -DbPath $TestDbPath -PublicDir $TestPublic
+
+            $ctx.Response.StatusCode | Should Be 200
+            $html = Read-MockResponseText $ctx
+
+            $html | Should Match '<footer>Встроенный футер</footer>'
+            $html | Should Not Match 'TOP_SECRET_DATA'
+            $html | Should Match 'include blocked'
+            $html | Should Match 'include not found'
+        }
     }
 
     Remove-Item -Path $TestRoot -Recurse -Force -ErrorAction SilentlyContinue

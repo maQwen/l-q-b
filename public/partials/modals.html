@@ -1,0 +1,174 @@
+﻿    <!-- Модальное окно добавления инструмента в Watchlist -->
+    <div id="watchModal" class="modal-overlay" style="display: none">
+      <div class="modal-card">
+        <div class="modal-header">
+          <span>Добавить в Watchlist</span>
+          <button id="closeModalBtn" class="modal-close" title="Закрыть">
+            ×
+          </button>
+        </div>
+        <div class="modal-body">
+          <label class="modal-label">
+            Источник данных:
+            <select id="modalSourceSelect"></select>
+          </label>
+
+          <label class="modal-label">
+            Тикер или формула:
+            <input
+              type="text"
+              id="modalTickerInput"
+              placeholder="SBER или TATNP/TATN"
+              style="text-transform: uppercase; font-family: monospace"
+            />
+          </label>
+
+          <label class="modal-label">
+            Отображаемое имя (необязательно):
+            <input
+              type="text"
+              id="modalNameInput"
+              placeholder="Например: Спред Татнефть"
+            />
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button id="cancelModalBtn" style="background: #434651">
+            Отмена
+          </button>
+          <button id="saveModalBtn">Сохранить</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Модальное окно создания / переименования списка Watchlist -->
+    <div id="listNameModal" class="modal-overlay" style="display: none">
+      <div class="modal-card" style="width: 340px">
+        <div class="modal-header">
+          <span id="listModalTitle">Новый список Watchlist</span>
+          <button id="closeListModalBtn" class="modal-close" title="Закрыть">
+            ×
+          </button>
+        </div>
+        <div class="modal-body">
+          <label class="modal-label">
+            Название списка:
+            <input
+              type="text"
+              id="listNameInput"
+              placeholder="Например: Нефтегаз или Спреды"
+            />
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button id="cancelListModalBtn" style="background: #434651">
+            Отмена
+          </button>
+          <button id="saveListModalBtn">Сохранить</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Модальное окно импорта файла в SQLite (FILE) -->
+    <div id="fileSaveModal" class="modal-overlay" style="display: none">
+      <div class="modal-card" style="width: 380px">
+        <div class="modal-header">
+          <span>Импорт котировок из файла в SQLite</span>
+          <button id="closeFileModalBtn" class="modal-close" title="Закрыть">
+            ×
+          </button>
+        </div>
+        <div class="modal-body">
+          <div
+            id="fileExistingInfo"
+            style="
+              font-size: 12px;
+              color: #8c919e;
+              background: #131722;
+              padding: 7px 9px;
+              border-radius: 4px;
+              border: 1px solid #2a2e39;
+              display: none;
+            "
+          ></div>
+
+          <label class="modal-label">
+            Тикер серии (латиница/цифры, префикс FILE: добавится автоматически):
+            <input
+              type="text"
+              id="fileTickerInput"
+              placeholder="Например: BRENT или MY_PORTFOLIO"
+              style="text-transform: uppercase; font-family: monospace"
+            />
+          </label>
+
+          <label class="modal-label">
+            Отображаемое название (необязательно):
+            <input
+              type="text"
+              id="fileNameInput"
+              placeholder="Например: Нефть Brent (архив)"
+            />
+          </label>
+
+          <label class="modal-label">
+            Таймфрейм данных в файле:
+            <select id="fileIntervalSelect">
+              <option value="1">1 Минута (M1)</option>
+              <option value="5">5 Минут (M5)</option>
+              <option value="10">10 Минут (M10)</option>
+              <option value="15">15 Минут (M15)</option>
+              <option value="30">30 Минут (M30)</option>
+              <option value="60">1 Час (H1)</option>
+              <option value="240">4 Часа (H4)</option>
+              <option value="24" selected>1 День (D1)</option>
+            </select>
+          </label>
+
+          <label class="merge-label" style="margin-top: 4px">
+            <input type="checkbox" id="fileAddToWatchCheck" checked />
+            Добавить в текущий список Watchlist
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button id="cancelFileModalBtn" style="background: #434651">
+            Отмена
+          </button>
+          <button id="saveFileModalBtn">Сохранить и открыть</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Модальное окно наложения инструмента (Multi-series Overlay) -->
+    <div id="overlayModal" class="modal-overlay" style="display: none">
+      <div class="modal-card" style="width: 380px">
+        <div class="modal-header">
+          <span>Наложить инструмент на график</span>
+          <button id="closeOverlayModalBtn" class="modal-close" title="Закрыть">
+            ×
+          </button>
+        </div>
+        <div class="modal-body">
+          <label class="modal-label">
+            Источник данных:
+            <select id="overlaySourceSelect"></select>
+          </label>
+
+          <label class="modal-label">
+            Тикер или формула:
+            <input
+              type="text"
+              id="overlayTickerInput"
+              placeholder="Например: IMOEX, GAZP или TATNP/TATN"
+              style="text-transform: uppercase; font-family: monospace"
+            />
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button id="cancelOverlayModalBtn" style="background: #434651">
+            Отмена
+          </button>
+          <button id="saveOverlayModalBtn">Наложить</button>
+        </div>
+      </div>
+    </div>

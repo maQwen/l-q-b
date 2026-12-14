@@ -2,15 +2,10 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
-    <title>График котировок (Модульная архитектура)</title>
-    <script
-      src="vendor/lightweight-charts.js"
-      onerror="
-        this.onerror = null;
-        this.src = 'https://jsdelivr.net';
-      "
-    ></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Локальный сервер котировок MOEX</title>
     <link rel="stylesheet" href="css/styles.css" />
+    <script src="vendor/lightweight-charts.js"></script>
   </head>
   <body>
     <div class="toolbar">
@@ -36,7 +31,7 @@
         </button>
       </div>
 
-      <!-- Островок 2: Быстрые таймфреймы и тип графика -->
+      <!-- Островок 2: Быстрые таймфреймы, тип графика и Overlay -->
       <div class="toolbar-group">
         <div
           id="intervalGroup"
@@ -120,14 +115,13 @@
         <button
           id="addOverlayBtn"
           title="Наложить ещё один инструмент на график (Overlay)"
-          style="padding: 7px 10px"
         >
           ＋ Сравнить
         </button>
         <button
           id="scaleModeBtn"
           title="Переключить режим шкалы цен: Абсолютный (₽) / Процентный (%)"
-          style="padding: 7px 10px; min-width: 36px; font-weight: 600"
+          style="min-width: 34px; font-weight: 600"
         >
           ₽
         </button>
@@ -177,236 +171,24 @@
     </div>
 
     <div class="workspace">
-      <div id="chart"></div>
-
-      <aside class="watchlist-panel">
-        <div class="watchlist-header">
-          <select id="watchlistSelect" title="Выбор списка избранного"></select>
-          <button id="newListBtn" title="Создать новый список">＋</button>
-          <button id="addDividerBtn" title="Добавить разделитель в список">
-            ―
-          </button>
-          <button id="renameListBtn" title="Переименовать текущий список">
-            ✎
-          </button>
-          <button
-            id="deleteListBtn"
-            class="del-list-btn"
-            title="Удалить текущий список"
-          >
-            ×
-          </button>
-          <button id="refreshWatchBtn" title="Обновить цены в списке">↻</button>
-        </div>
-        <div id="watchlistBody" class="watchlist-list"></div>
-        <div class="watchlist-footer">
-          <label
-            class="merge-label"
-            title="Если отмечено — добавит списки и тикеры из файла к текущим без дубликатов; иначе полностью заменит"
-          >
-            <input type="checkbox" id="mergeWatchCheck" checked />
-            Объединять
-          </label>
-          <div class="footer-btns">
-            <button id="exportWatchBtn" title="Сохранить все списки в JSON">
-              Экспорт
-            </button>
-            <button id="importWatchBtn" title="Загрузить списки из JSON">
-              Импорт
-            </button>
-          </div>
-          <input
-            type="file"
-            id="importWatchInput"
-            accept=".json"
-            style="display: none"
-          />
-        </div>
-      </aside>
-    </div>
-
-    <div class="status">
-      <span id="statusText">Инициализация...</span>
-      <span style="color: #5d606b">PowerShell Backend + SQLite</span>
-    </div>
-
-    <!-- Модальное окно добавления инструмента / формулы в Watchlist -->
-    <div id="watchModal" class="modal-overlay" style="display: none">
-      <div class="modal-card">
-        <div class="modal-header">
-          <span>Добавить в избранное (Watchlist)</span>
-          <button id="closeModalBtn" class="modal-close" title="Закрыть">
-            ×
-          </button>
-        </div>
-        <div class="modal-body">
-          <label class="modal-label">
-            Тип источника:
-            <select id="modalSourceSelect"></select>
-          </label>
-
-          <label class="modal-label">
-            Тикер или формула:
-            <input
-              type="text"
-              id="modalTickerInput"
-              placeholder="Например: TATNP/TATN или (SBER - 1.05 * SBERP)"
-              style="text-transform: uppercase; font-family: monospace"
-            />
-          </label>
-
-          <label class="modal-label">
-            Отображаемое имя (необязательно):
-            <input
-              type="text"
-              id="modalNameInput"
-              placeholder="Например: Татнефть Преф/Обычка"
-            />
-          </label>
-        </div>
-        <div class="modal-footer">
-          <button id="cancelModalBtn" style="background: #434651">
-            Отмена
-          </button>
-          <button id="saveModalBtn">Добавить</button>
-        </div>
+      <div class="chart-area">
+        <div id="chart"></div>
+        <div class="status-bar" id="statusText">Готов к работе.</div>
       </div>
+
+      <!-- @include partials/watchlist.html -->
     </div>
 
-    <!-- Модальное окно создания / переименования списка Watchlist -->
-    <div id="listNameModal" class="modal-overlay" style="display: none">
-      <div class="modal-card" style="width: 360px">
-        <div class="modal-header">
-          <span id="listModalTitle">Новый список</span>
-          <button id="closeListModalBtn" class="modal-close" title="Закрыть">
-            ×
-          </button>
-        </div>
-        <div class="modal-body">
-          <label class="modal-label">
-            Наименование списка:
-            <input
-              type="text"
-              id="listNameInput"
-              placeholder="Например: Нефтянка или Спреды"
-            />
-          </label>
-        </div>
-        <div class="modal-footer">
-          <button id="cancelListModalBtn" style="background: #434651">
-            Отмена
-          </button>
-          <button id="saveListModalBtn">Сохранить</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Модальное окно сохранения данных из файла -->
-    <div id="fileSaveModal" class="modal-overlay" style="display: none">
-      <div class="modal-card" style="width: 400px">
-        <div class="modal-header">
-          <span>Сохранить график из файла</span>
-          <button id="closeFileModalBtn" class="modal-close" title="Закрыть">
-            ×
-          </button>
-        </div>
-        <div class="modal-body">
-          <label class="modal-label">
-            Идентификатор (тикер для формул FILE:...):
-            <input
-              type="text"
-              id="fileTickerInput"
-              placeholder="Например: BRENT или PORTFOLIO"
-              style="text-transform: uppercase; font-family: monospace"
-            />
-          </label>
-
-          <label class="modal-label">
-            Отображаемое имя (необязательно):
-            <input
-              type="text"
-              id="fileNameInput"
-              placeholder="Например: Нефть Brent (CSV)"
-            />
-          </label>
-
-          <label class="modal-label">
-            Таймфрейм данных в файле:
-            <select id="fileIntervalSelect">
-              <option value="1">1 Минута (M1)</option>
-              <option value="10">10 Минут (M10)</option>
-              <option value="60">1 Час (H1)</option>
-              <option value="24" selected>1 День (D1)</option>
-            </select>
-          </label>
-
-          <div
-            id="fileExistingInfo"
-            style="
-              font-size: 11px;
-              color: #8c919e;
-              background: #1e222d;
-              padding: 6px 8px;
-              border-radius: 4px;
-              display: none;
-            "
-          ></div>
-
-          <label class="merge-label" style="margin-top: 2px">
-            <input type="checkbox" id="fileAddToWatchCheck" checked />
-            Добавить в активный Watchlist
-          </label>
-        </div>
-        <div class="modal-footer">
-          <button id="cancelFileModalBtn" style="background: #434651">
-            Отмена
-          </button>
-          <button id="saveFileModalBtn">Сохранить и открыть</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Модальное окно наложения инструмента (Multi-series Overlay) -->
-    <div id="overlayModal" class="modal-overlay" style="display: none">
-      <div class="modal-card" style="width: 380px">
-        <div class="modal-header">
-          <span>Наложить инструмент на график</span>
-          <button id="closeOverlayModalBtn" class="modal-close" title="Закрыть">
-            ×
-          </button>
-        </div>
-        <div class="modal-body">
-          <label class="modal-label">
-            Источник данных:
-            <select id="overlaySourceSelect"></select>
-          </label>
-
-          <label class="modal-label">
-            Тикер или формула:
-            <input
-              type="text"
-              id="overlayTickerInput"
-              placeholder="Например: IMOEX, GAZP или TATNP/TATN"
-              style="text-transform: uppercase; font-family: monospace"
-            />
-          </label>
-        </div>
-        <div class="modal-footer">
-          <button id="cancelOverlayModalBtn" style="background: #434651">
-            Отмена
-          </button>
-          <button id="saveOverlayModalBtn">Наложить</button>
-        </div>
-      </div>
-    </div>
+    <!-- @include partials/modals.html -->
 
     <script src="js/providers/base-provider.js"></script>
     <script src="js/providers/backend-provider.js"></script>
     <script src="js/providers/file-provider.js"></script>
     <script src="js/providers/formula-provider.js"></script>
     <script src="js/repository.js"></script>
-    <script src="js/watchlist.js"></script>
     <script src="js/chart-view.js"></script>
+    <script src="js/overlay-manager.js"></script>
+    <script src="js/watchlist.js"></script>
     <script src="js/app.js"></script>
   </body>
 </html>

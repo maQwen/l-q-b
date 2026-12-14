@@ -370,6 +370,31 @@ function Invoke-ApiRequest {
     }
 }
 
+function Expand-HtmlIncludes {
+    param(
+        [Parameter(Mandatory = $true)][string]$HtmlContent,
+        [Parameter(Mandatory = $true)][string]$PublicDir
+    )
+
+    $fullPublicRoot = [System.IO.Path]::GetFullPath($PublicDir).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+    $pattern = '<!--\s*@include\s+([^\s>]+)\s*-->'
+
+    return [System.Text.RegularExpressions.Regex]::Replace($HtmlContent, $pattern, {
+        param($match)
+        $relPath = $match.Groups[1].Value.Replace('/', '\').TrimStart('\')
+        $targetPath = [System.IO.Path]::GetFullPath((Join-Path $PublicDir $relPath))
+
+        if (-not $targetPath.StartsWith($fullPublicRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+            return "<!-- include blocked: $relPath -->"
+        }
+        if (-not (Test-Path -LiteralPath $targetPath -PathType Leaf)) {
+            return "<!-- include not found: $relPath -->"
+        }
+
+        return [System.IO.File]::ReadAllText($targetPath, [System.Text.Encoding]::UTF8)
+    })
+}
+
 function Send-StaticFile {
     param(
         [Parameter(Mandatory = $true)]$Request,
@@ -410,6 +435,20 @@ function Send-StaticFile {
 
     $ext = [System.IO.Path]::GetExtension($fileFull).ToLowerInvariant()
     $mime = if ($script:MimeTypes.ContainsKey($ext)) { $script:MimeTypes[$ext] } else { 'application/octet-stream' }
+
+    if ($ext -eq '.html') {
+        $rawHtml = [System.IO.File]::ReadAllText($fileFull, [System.Text.Encoding]::UTF8)
+        $compiledHtml = Expand-HtmlIncludes -HtmlContent $rawHtml -PublicDir $PublicDir
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($compiledHtml)
+
+        $Response.StatusCode = 200
+        $Response.ContentType = 'text/html; charset=utf-8'
+        $Response.Headers.Add('Cache-Control', 'no-store')
+        $Response.ContentLength64 = $bytes.Length
+        $Response.OutputStream.Write($bytes, 0, $bytes.Length)
+        $Response.OutputStream.Close()
+        return
+    }
 
     $fileBytes = [System.IO.File]::ReadAllBytes($fileFull)
     $Response.StatusCode = 200

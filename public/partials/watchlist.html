@@ -1,0 +1,45 @@
+﻿      <!-- Правая боковая панель Watchlist -->
+      <aside class="watchlist-panel">
+        <div class="watchlist-header">
+          <select id="watchlistSelect" title="Выбор списка избранного"></select>
+          <button id="newListBtn" title="Создать новый список">＋</button>
+          <button id="addDividerBtn" title="Добавить разделитель в список">―</button>
+          <button id="renameListBtn" title="Переименовать текущий список">
+            ✎
+          </button>
+          <button
+            id="deleteListBtn"
+            class="del-list-btn"
+            title="Удалить текущий список"
+          >
+            ×
+          </button>
+          <button id="refreshWatchBtn" title="Обновить цены в списке">↻</button>
+        </div>
+
+        <div id="watchlistBody" class="watchlist-body"></div>
+
+        <div class="watchlist-footer">
+          <div class="watch-io-btns">
+            <button id="exportWatchBtn" title="Сохранить списки в JSON">
+              Экспорт
+            </button>
+            <button id="importWatchBtn" title="Загрузить списки из JSON">
+              Импорт
+            </button>
+            <input
+              type="file"
+              id="importWatchInput"
+              accept=".json"
+              style="display: none"
+            />
+          </div>
+          <label
+            class="merge-label"
+            title="При импорте объединить с текущими списками, а не заменять их"
+          >
+            <input type="checkbox" id="mergeWatchCheck" checked />
+            Объединить
+          </label>
+        </div>
+      </aside>
