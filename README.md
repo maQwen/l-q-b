@@ -84,4 +84,4 @@ local-quote-board/
 ## Используемые библиотеки и лицензии
 
 - Для отрисовки финансовых графиков используется библиотека **TradingView Lightweight Charts™** (распространяется по лицензии Apache 2.0, [tradingview.com](https://tradingview.com)).
-- Работа с базой данных SQLite реализована через нативный модуль [PowerShellSqliteNative](https://github.com).
+- Работа с базой данных SQLite реализована через нативный модуль [PowerShellSqliteNative](https://github.com/mazurin/PowerShellSqliteNative/).
