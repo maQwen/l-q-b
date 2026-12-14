@@ -1,5 +1,6 @@
 ﻿# Сторонние библиотеки и модули
-*/vendor/*
+public/vendor/*
+!public/vendor/.gitkeep
 modules/*
 !modules/.gitkeep
 *.dll
