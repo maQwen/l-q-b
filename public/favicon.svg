@@ -1,0 +1,10 @@
+﻿<svg xmlns="http://w3.org" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="6" fill="#131722"/>
+  <rect x="0.5" y="0.5" width="31" height="31" rx="5.5" fill="none" stroke="#2a2e39"/>
+  <!-- Красная медвежья свеча -->
+  <line x1="10" y1="6" x2="10" y2="25" stroke="#ef5350" stroke-width="2" stroke-linecap="round"/>
+  <rect x="7" y="10" width="6" height="10" rx="1" fill="#ef5350"/>
+  <!-- Зелёная бычья свеча -->
+  <line x1="22" y1="7" x2="22" y2="26" stroke="#26a69a" stroke-width="2" stroke-linecap="round"/>
+  <rect x="19" y="11" width="6" height="11" rx="1" fill="#26a69a"/>
+</svg>

@@ -413,6 +413,12 @@ function Send-StaticFile {
         $relPath = '/index.html'
     }
 
+    if ($relPath -eq '/favicon.ico') {
+        $Response.StatusCode = 204
+        $Response.OutputStream.Close()
+        return
+    }
+
     # Защита от Path Traversal (выхода за пределы public/)
     $safeRel = $relPath.TrimStart('/').Replace('/', [System.IO.Path]::DirectorySeparatorChar)
     $rootFull = [System.IO.Path]::GetFullPath($PublicDir)
